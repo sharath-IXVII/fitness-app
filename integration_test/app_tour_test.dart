@@ -68,6 +68,8 @@ void main() {
 
     Future<void> visit(String name, FutureOr<void> Function() open, {bool scroll = true, int wait = 2500}) async {
       final before = errors.length;
+      // Shows in the test log, so a crash can be traced to the screen.
+      debugPrint('TOUR visiting $name');
       try {
         await open();
         await settle(wait);
@@ -89,6 +91,9 @@ void main() {
         errors.add('$e'.split('\n').first);
       }
       report.add({'screen': name, 'errors': errors.sublist(before)});
+      debugPrint('TOUR done $name${errors.length > before ? ' ERRORS: ${errors.sublist(before).join(' | ')}' : ''}');
+      // Written after every screen, so a crash still leaves what came before.
+      File('${out.path}/report.json').writeAsStringSync(jsonEncode({'screens': report}));
     }
 
     // ---- A user with some history: profile, 6 weeks of days, an alarm.

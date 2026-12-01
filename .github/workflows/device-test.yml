@@ -61,14 +61,17 @@ jobs:
           ram-size: 4096M
           disk-size: 8G
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-front emulated -camera-back emulated
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-front emulated -camera-back emulated -memory 4096
+          emulator-boot-timeout: 900
           script: |
+            mkdir -p results
             adb logcat -c || true
-            flutter test integration_test/app_tour_test.dart -d emulator-5554 --reporter expanded 2>&1 | tee tour.log || true
-            mkdir -p results && adb pull /sdcard/Android/data/com.GetYr_io.FittArc/files/tour results/ || true
-            adb logcat -d > results/logcat.txt || true
-            grep -E "FATAL EXCEPTION|AndroidRuntime|E/flutter" results/logcat.txt > results/crashes.txt || true
-            cp tour.log results/ || true
+            nohup adb logcat -v time > results/logcat.txt 2>&1 &
+            timeout 40m flutter test integration_test/app_tour_test.dart -d emulator-5554 --reporter expanded 2>&1 | tee results/tour.log || true
+            timeout 2m adb pull /sdcard/Android/data/com.GetYr_io.FittArc/files/tour results/ || true
+            grep -E "FATAL EXCEPTION|AndroidRuntime|E/flutter|ANR in|lowmemorykiller|Fatal signal" results/logcat.txt > results/crashes.txt || true
+            grep TOUR results/tour.log > results/progress.txt || true
+            timeout 20s adb emu kill || true
 
       - name: Summary
         if: always()
@@ -76,7 +79,8 @@ jobs:
           ls -R results || true
           echo "Screens: $(ls results/tour/*.png 2>/dev/null | wc -l)"
           echo "Crash lines: $(wc -l < results/crashes.txt 2>/dev/null || echo 0)"
-          cat results/tour/report.json 2>/dev/null | head -100 || true
+          cat results/progress.txt 2>/dev/null | tail -60 || true
+          tail -40 results/crashes.txt 2>/dev/null || true
           (cd results && zip -qr ../device-test.zip .)
 
       - name: Publish results

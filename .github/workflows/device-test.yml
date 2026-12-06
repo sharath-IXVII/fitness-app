@@ -4,10 +4,10 @@
 # problems that only show on a real phone are found after every change.
 name: Device test
 
+# Manual only: GitHub's emulators have no GPU, and the app's animated
+# screens make them freeze. Use Google Play's pre-launch report (real
+# phones) for every upload instead; run this by hand to experiment.
 on:
-  push:
-    branches: ["claude/**"]
-    paths: ["lib/**", "integration_test/**", "pubspec.yaml", "android/**", "assets/**", ".github/workflows/device-test.yml"]
   workflow_dispatch:
 
 permissions:

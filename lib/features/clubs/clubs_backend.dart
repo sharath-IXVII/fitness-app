@@ -16,6 +16,8 @@ import 'domain/club_challenge.dart';
 ///   clubs/{id}/messages/{msg}       {uid, name, text, at, expireAt}
 ///   clubs/{id}/challenges/{c}       ClubChallenge, set by the club admin
 ///   clubs/{id}/challenges/{c}/results/{uid}  {name, timeMs, distanceM, at}: best finish
+///   clubs/{id}/challenges/{c}/rsvp/{uid}     {name, status, at}: group run answers
+///   clubs/{id}.admins / .adminsOnlyChat      admin controls, set by the owner
 ///   users/{uid}/clubs/{id}          {name, kind}: the clubs this user is in
 ///
 /// Messages carry expireAt (24 hours after sending). The app only shows the
@@ -152,13 +154,27 @@ class ClubsBackend {
     await b.commit();
   }
 
-  /// The owner removes [uid] from the club; they can't join it again.
+  /// An admin removes [uid] from the club; they can't join it again.
   Future<void> removeMember(String club, String uid) async {
     final b = _db.batch()
       ..set(_clubs.doc(club).collection('banned').doc(uid), {'at': FieldValue.serverTimestamp()})
       ..delete(_members(club).doc(uid));
     await b.commit();
+    // Only the owner may change the admin list; for others this is a no-op.
+    try {
+      await _clubs.doc(club).update({
+        'admins': FieldValue.arrayRemove([uid]),
+      });
+    } catch (_) {}
   }
+
+  /// The owner makes [uid] an admin, or takes it back.
+  Future<void> setAdmin(String club, String uid, bool admin) => _clubs.doc(club).update({
+    'admins': admin ? FieldValue.arrayUnion([uid]) : FieldValue.arrayRemove([uid]),
+  });
+
+  /// The owner lets only admins send messages, or everyone again.
+  Future<void> setAdminsOnlyChat(String club, bool on) => _clubs.doc(club).update({'adminsOnlyChat': on});
 
   /// The owner closes the club for everyone.
   Future<void> deleteClub(String club, String uid) async {
@@ -274,6 +290,7 @@ class ClubsBackend {
     (double, double)? finish,
     List<(double, double)> plan = const [],
     String startName = '',
+    bool groupRun = false,
   }) async {
     if (plan.length > 200) throw const FriendsFailure('That route has too many points. Use fewer taps.');
     final t = title.trim();
@@ -291,12 +308,37 @@ class ClubsBackend {
       if (finish != null) 'finish': GeoPoint(finish.$1, finish.$2),
       if (plan.isNotEmpty) 'plan': [for (final (a, b) in plan) GeoPoint(a, b)],
       'startName': startName.trim(),
+      if (groupRun) 'groupRun': true,
       'createdBy': uid,
       'createdAt': FieldValue.serverTimestamp(),
     });
   }
 
   Future<void> deleteChallenge(String club, String id) => _challenges(club).doc(id).delete();
+
+  CollectionReference<Map<String, dynamic>> _rsvp(String club, String ch) =>
+      _challenges(club).doc(ch).collection('rsvp');
+
+  /// Who answered a group run, and how.
+  Stream<List<Rsvp>> rsvps(String club, String ch) => _rsvp(club, ch).snapshots().map(
+    (s) => [
+      for (final d in s.docs)
+        if (RsvpStatus.values.asNameMap()[d.data()['status']] case final st?)
+          Rsvp(uid: d.id, name: d.data()['name'] as String? ?? 'Member', status: st),
+    ],
+  );
+
+  /// This member's answer, or null.
+  Future<RsvpStatus?> myRsvp(String club, String ch, String uid) async =>
+      RsvpStatus.values.asNameMap()[(await _rsvp(club, ch).doc(uid).get()).data()?['status']];
+
+  Future<void> setRsvp(
+    String club,
+    String ch, {
+    required String uid,
+    required String myName,
+    required RsvpStatus status,
+  }) => _rsvp(club, ch).doc(uid).set({'name': myName, 'status': status.name, 'at': FieldValue.serverTimestamp()});
 
   /// Fastest first.
   Stream<List<ChallengeResult>> results(String club, String challenge) =>

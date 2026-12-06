@@ -401,10 +401,15 @@ class _AlarmEditorSheetState extends ConsumerState<AlarmEditorSheet> {
                                           ],
                                         ),
                                         const SizedBox(height: 6),
-                                        Text(routineById(routines, _a.routineId).forAlarm().summary, style: text.bodySmall),
+                                        Text(
+                                          routineById(routines, _a.routineId).forAlarm().summary,
+                                          style: text.bodySmall,
+                                        ),
                                         const SizedBox(height: 4),
                                         Text(
-                                          tr('Alarms only use squats, jumping jacks and high knees: moves the camera always counts.'),
+                                          tr(
+                                            'Alarms only use squats, jumping jacks and high knees: moves the camera always counts.',
+                                          ),
                                           style: text.bodySmall,
                                         ),
                                       ],

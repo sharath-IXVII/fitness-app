@@ -38,7 +38,15 @@ class ClubChallenge {
     this.finish,
     this.plan = const [],
     this.startName = '',
+    this.groupRun = false,
   });
+
+  /// A group run: the admin picks start, finish and a start time on the map;
+  /// members say whether they're coming and get a "start running now"
+  /// notification at the start time. Open for [groupRunWindow] after it.
+  final bool groupRun;
+
+  static const groupRunWindow = Duration(hours: 3);
 
   /// How close to the finish point a member must be for it to count.
   static const finishRadiusM = 100.0;
@@ -72,6 +80,57 @@ class ClubChallenge {
 
   /// XP for finishing: 50, plus 10 per km.
   int get finishXp => 50 + (distanceM / 100).round();
+}
+
+/// A member's answer to a group run.
+enum RsvpStatus {
+  going('Participating', Icons.directions_run_rounded),
+  interested('Interested', Icons.star_outline_rounded),
+  notGoing('Not going', Icons.close_rounded);
+
+  const RsvpStatus(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+
+  /// Gets the start-time notification.
+  bool get notify => this != notGoing;
+}
+
+class Rsvp {
+  const Rsvp({required this.uid, required this.name, required this.status});
+
+  final String uid;
+  final String name;
+  final RsvpStatus status;
+}
+
+/// Something to keep a runner going: how far they've come and how far is
+/// left, e.g. "You've covered 3.2 km, only 1.8 km to go. Come on, you can do
+/// it!". [step] picks among a few phrasings.
+String motivation(double doneM, int targetM, int step) {
+  final done = (doneM / 1000).toStringAsFixed(1);
+  final leftM = math.max(0, targetM - doneM);
+  final left = leftM >= 1000 ? '${(leftM / 1000).toStringAsFixed(1)} km' : '${(leftM / 10).round() * 10} m';
+  final share = targetM <= 0 ? 0.0 : doneM / targetM;
+  if (leftM <= 0) return "Distance done! Brilliant work, head to the finish!";
+  if (share < 0.25) {
+    return const [
+      "Great start! {d} km down, {l} to go. Settle into your pace.",
+      "{d} km done, {l} to go. Nice and steady!",
+    ][step % 2].replaceAll('{d}', done).replaceAll('{l}', left);
+  }
+  if (share < 0.75) {
+    return const [
+      "You've covered {d} km, only {l} to go. Come on, you can do it!",
+      "{d} km behind you! {l} left. Keep that rhythm!",
+      "Halfway hero! {d} km done, {l} to go. You've got this!",
+    ][step % 3].replaceAll('{d}', done).replaceAll('{l}', left);
+  }
+  return const [
+    "Only {l} to go! {d} km done. Push through, the finish is close!",
+    "Almost there! {l} left. Give it everything!",
+  ][step % 2].replaceAll('{d}', done).replaceAll('{l}', left);
 }
 
 /// One member's best finish.
@@ -334,6 +393,7 @@ ClubChallenge? challengeFromJson(String club, String id, Map<String, dynamic> j)
           ? ((j['finish'] as GeoPoint).latitude, (j['finish'] as GeoPoint).longitude)
           : null,
       startName: j['startName'] as String? ?? '',
+      groupRun: j['groupRun'] == true,
     );
   } catch (_) {
     return null;

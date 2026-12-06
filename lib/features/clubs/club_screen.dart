@@ -14,6 +14,7 @@ import '../friends/friends_providers.dart';
 import 'challenge_screens.dart';
 import 'clubs_providers.dart';
 import 'domain/club.dart';
+import 'join_club_screen.dart';
 
 /// One club: its chat for members, or a Join button for everyone else.
 class ClubScreen extends ConsumerStatefulWidget {
@@ -79,7 +80,7 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
       true;
 
   Future<void> _messageActions(Club club, ClubMessage m, String me) async {
-    final mine = m.uid == me, owner = club.ownerUid == me;
+    final mine = m.uid == me, owner = club.isAdmin(me);
     final choice = await showModalBottomSheet<String>(
       context: context,
       builder: (s) => SafeArea(
@@ -104,7 +105,7 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
                 subtitle: const Text("You won't see their messages"),
                 onTap: () => Navigator.of(s).pop('block'),
               ),
-              if (owner)
+              if (owner && m.uid != club.ownerUid)
                 ListTile(
                   leading: const Icon(Icons.person_remove_outlined),
                   title: Text('Remove ${m.name} from the club'),
@@ -140,12 +141,113 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
     if (action == 'leave') {
       if (!await _confirm('Leave ${club.name}?', 'You can join again later.', 'Leave')) return;
       await _run(() => b.leave(club.id, me), "Couldn't leave. Check your internet.");
+    } else if (action == 'members') {
+      await _members(club, me);
+    } else if (action == 'lock') {
+      final on = !club.adminsOnlyChat;
+      await _run(() => b.setAdminsOnlyChat(club.id, on), "Couldn't change it. Check your internet.");
+      if (mounted) _say(on ? 'Only admins can send messages now.' : 'Everyone can send messages now.');
     } else if (action == 'delete') {
       if (!await _confirm('Delete ${club.name}?', 'The club and its chat are removed for everyone.', 'Delete')) return;
       await _run(() => b.deleteClub(club.id, me), "Couldn't delete. Check your internet.");
       if (mounted) Navigator.of(context).pop();
     }
   }
+
+  /// Members and admins, like a WhatsApp group's info page: the owner makes
+  /// or unmakes admins; admins remove members.
+  Future<void> _members(Club club, String me) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (s) => Consumer(
+      builder: (s, ref, _) {
+        final text = Theme.of(s).textTheme;
+        final c = ref.watch(clubProvider(club.id)).value ?? club;
+        final members = ref.watch(clubMembersProvider(club.id)).value ?? const <String, String>{};
+        final sorted = members.entries.toList()
+          ..sort((a, b) {
+            int rank(String uid) => uid == c.ownerUid ? 0 : (c.admins.contains(uid) ? 1 : 2);
+            final byRank = rank(a.key).compareTo(rank(b.key));
+            return byRank != 0 ? byRank : a.value.toLowerCase().compareTo(b.value.toLowerCase());
+          });
+        final b = ref.read(clubsBackendProvider)!;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(s).height * 0.75),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                  child: Text('${members.length} members', style: text.titleLarge),
+                ),
+                if (c.ownerUid == me)
+                  SwitchListTile(
+                    title: Text(tr('Only admins can send messages')),
+                    subtitle: Text(tr('Members can still read the chat and join group runs.')),
+                    value: c.adminsOnlyChat,
+                    onChanged: (v) =>
+                        _run(() => b.setAdminsOnlyChat(c.id, v), "Couldn't change it. Check your internet."),
+                  ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final MapEntry(key: uid, value: name) in sorted)
+                        ListTile(
+                          leading: CircleAvatar(child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase())),
+                          title: Text(uid == me ? '$name (you)' : name),
+                          subtitle: Text(
+                            uid == c.ownerUid
+                                ? 'Owner'
+                                : c.admins.contains(uid)
+                                ? 'Admin'
+                                : 'Member',
+                          ),
+                          trailing: uid == me || uid == c.ownerUid || !c.isAdmin(me)
+                              ? null
+                              : PopupMenuButton<String>(
+                                  onSelected: (a) async {
+                                    if (a == 'admin') {
+                                      await _run(
+                                        () => b.setAdmin(c.id, uid, !c.admins.contains(uid)),
+                                        "Couldn't change it. Check your internet.",
+                                      );
+                                    } else if (a == 'remove') {
+                                      if (!await _confirm(
+                                        'Remove $name?',
+                                        "They can't join this club again.",
+                                        'Remove',
+                                      )) {
+                                        return;
+                                      }
+                                      await _run(
+                                        () => b.removeMember(c.id, uid),
+                                        "Couldn't remove. Check your internet.",
+                                      );
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    if (c.ownerUid == me)
+                                      PopupMenuItem(
+                                        value: 'admin',
+                                        child: Text(c.admins.contains(uid) ? 'Dismiss as admin' : 'Make admin'),
+                                      ),
+                                    PopupMenuItem(value: 'remove', child: Text('Remove $name')),
+                                  ],
+                                ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
 
   /// Shows the club's invite code to copy or share (the admin makes it the
   /// first time).
@@ -162,8 +264,9 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
       }
     }
     if (code == null || !mounted) return;
+    final link = clubInviteLink(code);
     final message =
-        'Join my club "${club.name}" on FittArc! Open FittArc → Friends → Clubs → Enter club code, and type $code';
+        'Join my club "${club.name}" on FittArc: $link\n(Or open FittArc → Friends → Clubs → Enter club code: $code)';
     await showDialog<void>(
       context: context,
       builder: (d) => AlertDialog(
@@ -173,6 +276,8 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
           children: [
             Text(tr('Share this code. Anyone with FittArc can join with it.')),
             const SizedBox(height: 14),
+            SelectableText(link, textAlign: TextAlign.center),
+            const SizedBox(height: 10),
             SelectableText(
               code!,
               style: Theme.of(d).textTheme.displaySmall?.copyWith(letterSpacing: 6, fontWeight: FontWeight.w800),
@@ -182,11 +287,11 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
         actions: [
           TextButton(
             onPressed: () {
-              Clipboard.setData(ClipboardData(text: code!));
+              Clipboard.setData(ClipboardData(text: link));
               Navigator.of(d).pop();
-              _say('Code copied.');
+              _say('Invite link copied.');
             },
-            child: Text(tr('Copy')),
+            child: Text(tr('Copy link')),
           ),
           TextButton(
             onPressed: () {
@@ -219,6 +324,7 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
       );
     }
     final owner = c.ownerUid == me.uid;
+    final admin = c.isAdmin(me.uid);
     // Membership is what the club says, so someone removed by the owner sees Join.
     final member = ref.watch(clubMembersProvider(widget.id)).value?.containsKey(me.uid) ?? false;
     return Scaffold(
@@ -227,7 +333,11 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            if (owner) Text(tr('You are the admin'), style: Theme.of(context).textTheme.labelSmall),
+            if (admin)
+              Text(
+                owner ? tr('You are the admin') : tr('You are an admin'),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
           ],
         ),
         actions: [
@@ -242,6 +352,14 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
               tooltip: tr('Club options'),
               onSelected: (a) => _menu(c, me.uid, a),
               itemBuilder: (_) => [
+                PopupMenuItem(value: 'members', child: Text(tr('Members & admins'))),
+                if (owner)
+                  PopupMenuItem(
+                    value: 'lock',
+                    child: Text(
+                      c.adminsOnlyChat ? tr('Let everyone send messages') : tr('Only admins can send messages'),
+                    ),
+                  ),
                 if (!owner) PopupMenuItem(value: 'leave', child: Text(tr('Leave club'))),
                 if (owner) PopupMenuItem(value: 'delete', child: Text(tr('Delete club'))),
               ],
@@ -264,7 +382,7 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
                       child: TabBarView(
                         children: [
                           _chat(c, me.uid),
-                          ClubChallengesTab(club: c, admin: owner),
+                          ClubChallengesTab(club: c, admin: admin),
                         ],
                       ),
                     ),
@@ -356,47 +474,62 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
                   },
                 ),
         ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8, bottom: 4),
-                    child: Text(_error!, style: text.bodySmall?.copyWith(color: AppColors.danger)),
-                  ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _input,
-                        minLines: 1,
-                        maxLines: 4,
-                        maxLength: ClubLimits.message,
-                        buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
-                        textCapitalization: TextCapitalization.sentences,
-                        decoration: InputDecoration(hintText: tr('Message the club')),
-                        onChanged: (_) {
-                          if (_error != null) setState(() => _error = null);
-                        },
+        if (!c.canChat(me))
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Row(
+                children: [
+                  Icon(Icons.lock_outline_rounded, size: 18, color: AppColors.textMuted),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(tr('Only admins can send messages.'), style: text.bodyMedium)),
+                ],
+              ),
+            ),
+          )
+        else
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8, bottom: 4),
+                      child: Text(_error!, style: text.bodySmall?.copyWith(color: AppColors.danger)),
+                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _input,
+                          minLines: 1,
+                          maxLines: 4,
+                          maxLength: ClubLimits.message,
+                          buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: InputDecoration(hintText: tr('Message the club')),
+                          onChanged: (_) {
+                            if (_error != null) setState(() => _error = null);
+                          },
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                      tooltip: tr('Send'),
-                      iconSize: 26,
-                      onPressed: _busy ? null : _send,
-                      icon: const Icon(Icons.send_rounded),
-                    ),
-                  ],
-                ),
-              ],
+                      const SizedBox(width: 8),
+                      IconButton.filled(
+                        tooltip: tr('Send'),
+                        iconSize: 26,
+                        onPressed: _busy ? null : _send,
+                        icon: const Icon(Icons.send_rounded),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
   }

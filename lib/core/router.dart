@@ -36,6 +36,7 @@ import '../features/activity/skipping_screen.dart';
 import '../features/arcs/domain/arc.dart';
 import '../features/clubs/challenge_screens.dart';
 import '../features/clubs/club_screen.dart';
+import '../features/clubs/join_club_screen.dart';
 import '../features/clubs/domain/club_challenge.dart';
 import '../features/clubs/report_screen.dart';
 import '../features/clubs/clubs_screen.dart';
@@ -101,6 +102,9 @@ abstract final class Routes {
   static const club = '/club';
   static const clubChallenge = '/club-challenge';
   static const clubRun = '/club-run';
+
+  /// Club invite links: https://fittarc.in/join/K7Q2MX.
+  static const joinClub = '/join';
   static const runReport = '/run-report';
   static const dailyReport = '/daily-report';
   static const shareCard = '/share-card';
@@ -137,6 +141,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: refresh,
     redirect: (context, state) {
       final loc = state.matchedLocation;
+      // An invite link opened before sign-in: remember it for later.
+      if (loc.startsWith('${Routes.joinClub}/')) pendingClubCode = loc.substring(Routes.joinClub.length + 1);
       // The splash, and the privacy policy and terms (linked from sign-in), are open to all.
       if (loc == Routes.splash || loc == Routes.privacy || loc == Routes.terms) return null;
       // The first time: choose the language before anything else.
@@ -150,6 +156,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       final onboarded = ref.read(profileProvider) != null;
       if (!onboarded) return loc == Routes.onboarding ? null : Routes.onboarding;
       if (inAuth || loc == Routes.onboarding) return Routes.home;
+      if (loc == Routes.home && pendingClubCode != null) return '${Routes.joinClub}/$pendingClubCode';
       return null;
     },
     routes: [
@@ -234,6 +241,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: Routes.club,
         redirect: (_, s) => s.extra is String ? null : Routes.clubs,
         builder: (_, s) => ClubScreen(id: s.extra! as String),
+      ),
+      GoRoute(
+        path: '${Routes.joinClub}/:code',
+        builder: (_, s) => JoinClubScreen(code: s.pathParameters['code'] ?? ''),
       ),
       GoRoute(
         path: Routes.clubChallenge,

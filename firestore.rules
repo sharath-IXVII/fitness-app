@@ -223,6 +223,8 @@ service cloud.firestore {
     function clubDoc(c) { return get(/databases/$(database)/documents/clubs/$(c)).data; }
     function isMember(c) { return exists(/databases/$(database)/documents/clubs/$(c)/members/$(me())); }
     function ownsClub(c) { return clubDoc(c).ownerUid == me(); }
+    // The owner, or a member the owner made an admin.
+    function adminOf(c) { let d = clubDoc(c); return d.ownerUid == me() || me() in d.get('admins', []); }
 
     match /clubs/{club} {
       // Anyone signed in can browse clubs.
@@ -244,6 +246,12 @@ service cloud.firestore {
         && changes().hasOnly(['code']) && resource.data.get('code', null) == null
         && data().code is string && data().code.matches('^[A-HJKMNP-Z2-9]{6}$')
         && getAfter(/databases/$(database)/documents/clubCodes/$(data().code)).data.clubId == club;
+      // The owner picks admins (members only, at most 20) and can let only
+      // admins send messages.
+      allow update: if signedIn() && resource.data.ownerUid == me()
+        && changes().hasOnly(['admins', 'adminsOnlyChat'])
+        && (data().get('admins', []) is list && data().get('admins', []).size() <= 20)
+        && data().get('adminsOnlyChat', false) is bool;
 
       match /members/{uid} {
         allow read: if signedIn();
@@ -252,12 +260,13 @@ service cloud.firestore {
           && !exists(/databases/$(database)/documents/clubs/$(club)/banned/$(uid))
           && data().keys().hasOnly(['name', 'joinedAt'])
           && shortText(data().name, 40) && data().joinedAt == request.time;
-        allow delete: if me() == uid || ownsClub(club);
+        // Admins can remove members, but never the owner.
+        allow delete: if me() == uid || ownsClub(club) || (adminOf(club) && uid != clubDoc(club).ownerUid);
       }
 
       match /banned/{uid} {
-        allow get: if me() == uid || ownsClub(club);
-        allow create: if ownsClub(club) && uid != me() && data().keys().hasOnly(['at']);
+        allow get: if me() == uid || adminOf(club);
+        allow create: if adminOf(club) && uid != me() && uid != clubDoc(club).ownerUid && data().keys().hasOnly(['at']);
       }
 
       // Members only. Text with no links, gone after 24 hours: the app shows
@@ -265,6 +274,7 @@ service cloud.firestore {
       match /messages/{msg} {
         allow read: if isMember(club);
         allow create: if isMember(club)
+          && (clubDoc(club).get('adminsOnlyChat', false) != true || adminOf(club))
           && data().keys().hasOnly(['uid', 'name', 'text', 'at', 'expireAt'])
           && data().uid == me()
           && shortText(data().name, 40)
@@ -273,15 +283,16 @@ service cloud.firestore {
           && data().expireAt is timestamp
           && data().expireAt > request.time + duration.value(23, 'h')
           && data().expireAt < request.time + duration.value(25, 'h');
-        allow delete: if signedIn() && (resource.data.uid == me() || ownsClub(club));
+        allow delete: if signedIn() && (resource.data.uid == me() || adminOf(club));
       }
 
       // Challenges the club admin sets ("Run 8 km from the lake gate").
       match /challenges/{ch} {
         allow read: if isMember(club);
-        allow create: if ownsClub(club)
+        allow create: if adminOf(club)
           && data().keys().hasOnly(['title', 'kind', 'distanceM', 'startsAt', 'endsAt', 'start', 'finish', 'plan', 'startName',
-                                    'createdBy', 'createdAt'])
+                                    'groupRun', 'createdBy', 'createdAt'])
+          && (data().get('groupRun', false) is bool)
           && data().createdBy == me()
           && data().title is string && data().title.size() >= 3 && data().title.size() <= 60 && noLink(data().title)
           && data().kind in ['run', 'walk', 'cycle']
@@ -294,7 +305,18 @@ service cloud.firestore {
           && (data().get('plan', null) == null || (data().plan is list && data().plan.size() <= 200))
           && data().startName is string && data().startName.size() <= 40 && noLink(data().startName)
           && data().createdAt == request.time;
-        allow delete: if ownsClub(club);
+        allow delete: if adminOf(club);
+
+        // Group runs: each member says whether they're coming.
+        match /rsvp/{uid} {
+          allow read: if isMember(club);
+          allow create, update: if me() == uid && isMember(club)
+            && data().keys().hasOnly(['name', 'status', 'at'])
+            && shortText(data().name, 40)
+            && data().status in ['going', 'interested', 'notGoing']
+            && data().at == request.time;
+          allow delete: if me() == uid || adminOf(club);
+        }
 
         // One best finish per member. The time must be humanly possible for
         // the activity (run 25 km/h, walk 9, cycle 60 on average), and only

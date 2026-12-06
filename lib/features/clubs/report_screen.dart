@@ -17,8 +17,10 @@ import '../../core/widgets/page_background.dart';
 import '../snaps/snap_screen.dart' show shareSnapProvider;
 import '../../core/share_to.dart';
 import 'clubs_providers.dart';
+import 'group_run_screens.dart' show postRunToClubs;
 import 'domain/club_challenge.dart';
 import 'domain/run_report.dart';
+import 'widgets/club_map.dart';
 import 'widgets/route_map.dart';
 
 /// Saves a PNG to the phone's gallery. Overridden in tests.
@@ -45,6 +47,9 @@ class _RunReportScreenState extends ConsumerState<RunReportScreen> {
   final _boundary = GlobalKey();
   bool _busy = false;
 
+  /// Shows the route on a real map instead of the story card.
+  bool _map = false;
+
   @override
   void initState() {
     super.initState();
@@ -61,6 +66,11 @@ class _RunReportScreenState extends ConsumerState<RunReportScreen> {
   }
 
   Future<void> _do(Future<void> Function(Uint8List png) action, String done, String failed) async {
+    // The picture is taken from the report card, so show it first.
+    if (_map) {
+      setState(() => _map = false);
+      await WidgetsBinding.instance.endOfFrame;
+    }
     setState(() => _busy = true);
     try {
       final png = await _png();
@@ -97,20 +107,44 @@ class _RunReportScreenState extends ConsumerState<RunReportScreen> {
               )
             : Column(
                 children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                      child: FittedBox(
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                    child: SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(value: false, icon: Icon(Icons.insights_rounded), label: Text('Report')),
+                        ButtonSegment(value: true, icon: Icon(Icons.map_rounded), label: Text('Route map')),
+                      ],
+                      selected: {_map},
+                      onSelectionChanged: (v) => setState(() => _map = v.first),
+                    ),
+                  ),
+                  if (_map)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(22),
-                          child: RepaintBoundary(
-                            key: _boundary,
-                            child: RunReportCard(report: r),
+                          child: r.route.length < 2
+                              ? Center(child: Text(tr('No route was recorded.'), style: text.bodyLarge))
+                              : ClubMap(route: r.route),
+                        ),
+                      ),
+                    ),
+                  if (!_map)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                        child: FittedBox(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(22),
+                            child: RepaintBoundary(
+                              key: _boundary,
+                              child: RunReportCard(report: r),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
                   SafeArea(
                     top: false,
                     child: Padding(
@@ -137,6 +171,20 @@ class _RunReportScreenState extends ConsumerState<RunReportScreen> {
                               '',
                               "Couldn't share. Try again.",
                             ),
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                            onPressed: _busy
+                                ? null
+                                : () => postRunToClubs(
+                                    context,
+                                    ref,
+                                    '🏃 Finished ${r.title}: ${formatKm(r.distanceM)} in ${formatDuration(r.timeMs)} '
+                                    '(${formatPace(r.timeMs, r.distanceM)}, ${r.avgKmh.toStringAsFixed(1)} km/h)',
+                                  ),
+                            icon: const Icon(Icons.groups_rounded),
+                            label: Text(tr('Share to my clubs')),
                           ),
                           const SizedBox(height: 10),
                           Row(

@@ -29,7 +29,20 @@ class Club {
     this.code,
     this.location,
     this.area = '',
+    this.admins = const {},
+    this.adminsOnlyChat = false,
   });
+
+  /// Members the owner made admins. Admins (and the owner) can post group
+  /// runs and challenges, remove members and take messages down.
+  final Set<String> admins;
+
+  /// Like a WhatsApp group's "Only admins can send messages".
+  final bool adminsOnlyChat;
+
+  bool isAdmin(String? uid) => uid != null && (uid == ownerUid || admins.contains(uid));
+
+  bool canChat(String? uid) => !adminsOnlyChat || isAdmin(uid);
 
   /// Where the club meets (latitude, longitude), if the admin set it.
   final (double, double)? location;
@@ -60,6 +73,11 @@ class Club {
       _ => null,
     },
     area: j['area'] as String? ?? '',
+    admins: {
+      for (final a in (j['admins'] as List<dynamic>? ?? const []))
+        if (a is String) a,
+    },
+    adminsOnlyChat: j['adminsOnlyChat'] == true,
   );
 }
 

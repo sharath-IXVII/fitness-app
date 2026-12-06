@@ -1,6 +1,7 @@
 import '../../core/i18n/i18n.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
@@ -17,12 +18,14 @@ import '../../core/widgets/page_background.dart';
 import '../../core/widgets/pressable.dart';
 import '../friends/friends_backend.dart' show FriendsFailure;
 import '../friends/friends_providers.dart';
+import '../training/voice_coach.dart';
 import 'clubs_providers.dart';
+import 'group_run_screens.dart';
 import 'domain/club.dart';
 import 'domain/club_challenge.dart';
 import 'domain/run_report.dart';
 import 'gps.dart';
-import 'widgets/route_map.dart';
+import 'widgets/club_map.dart';
 
 final _day = DateFormat('d MMM, h:mm a');
 
@@ -49,8 +52,15 @@ class ClubChallengesTab extends ConsumerWidget {
       children: [
         if (admin) ...[
           GradientButton(
-            label: tr('New challenge'),
-            icon: Icons.flag_rounded,
+            label: tr('New group run'),
+            icon: Icons.groups_rounded,
+            onPressed: () =>
+                Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => NewGroupRunScreen(club: club))),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.flag_rounded),
+            label: Text(tr('New challenge')),
             onPressed: () => showModalBottomSheet<void>(
               context: context,
               isScrollControlled: true,
@@ -99,6 +109,15 @@ class ClubChallengesTab extends ConsumerWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
+                                    if (c.groupRun)
+                                      Text(
+                                        'GROUP RUN',
+                                        style: text.labelSmall?.copyWith(
+                                          color: AppColors.primary,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 1,
+                                        ),
+                                      ),
                                     Text(c.title, style: text.titleMedium),
                                     if (c.title != '${c.kind.label} ${c.distanceLabel}' || c.startName.isNotEmpty)
                                       Text(
@@ -379,7 +398,7 @@ class ClubChallengeScreen extends ConsumerWidget {
     final me = ref.watch(myPublicProfileProvider);
     final results = ref.watch(challengeResultsProvider((c.clubId, c.id))).value ?? const <ChallengeResult>[];
     final now = clock.now();
-    final admin = ref.watch(clubProvider(c.clubId)).value?.ownerUid == me?.uid;
+    final admin = ref.watch(clubProvider(c.clubId)).value?.isAdmin(me?.uid) ?? false;
     return Scaffold(
       appBar: AppBar(
         title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -425,16 +444,10 @@ class ClubChallengeScreen extends ConsumerWidget {
             if (c.plan.length > 1 || c.start != null) ...[
               const SizedBox(height: 14),
               SizedBox(
-                height: 160,
+                height: 230,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(20),
-                  child: ColoredBox(
-                    color: AppColors.surface,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: RouteSketch(route: const [], plan: c.plan, start: c.start, finish: c.finish),
-                    ),
-                  ),
+                  child: ClubMap(plan: c.plan, start: c.start, finish: c.finish),
                 ),
               ),
               const SizedBox(height: 6),
@@ -445,6 +458,7 @@ class ClubChallengeScreen extends ConsumerWidget {
                 style: text.bodySmall,
               ),
             ],
+            if (c.groupRun) ...[const SizedBox(height: 14), GroupRunRsvpCard(challenge: c, admin: admin)],
             const SizedBox(height: 14),
             _StartButton(challenge: c),
             if (ref.watch(runReportProvider(c.id)) case final r?)
@@ -610,6 +624,15 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
   /// Start needs a signal at least this good.
   static const _goodEnough = 20.0;
   String _result = '';
+
+  /// Where the member is now, for the live map.
+  (double, double)? _here;
+
+  /// The next distance (m) at which to cheer them on, and the latest cheer.
+  double _nextCue = 0;
+  int _cueStep = 0;
+  String? _cheer;
+  double get _cueEvery => c.kind == ActivityKind.cycle ? 2000 : 500;
   int _xp = 0;
   int? _rank, _of;
 
@@ -677,14 +700,23 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
   void _onFix(GpsFix f) {
     if (!mounted) return;
     if (_phase != _RunPhase.running) {
-      setState(() => _accuracy = f.accuracy);
+      setState(() {
+        _accuracy = f.accuracy;
+        _here = f.point;
+      });
       return;
     }
+    _here = f.point;
     _firstFixOffset ??= clock.now().difference(_startedAt!).inMilliseconds;
     _accuracy = f.accuracy;
     _tracker.add(f, target: c.distanceM);
     _toFinish = c.finish == null ? null : distanceBetween(f.point, c.finish!);
     _offRoute = c.plan.length > 1 && distanceToRoute(f.point, c.plan) > _offRouteM;
+    if (_tracker.meters >= _nextCue && _tracker.meters < c.distanceM) {
+      _nextCue += _cueEvery;
+      _cheer = motivation(_tracker.meters, c.distanceM, _cueStep++);
+      ref.read(voiceCoachProvider).say(_cheer!);
+    }
     setState(() {});
     if (_tracker.meters >= c.distanceM) {
       if (c.finish == null) {
@@ -702,6 +734,10 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
     _startedAt = clock.now();
     _firstFixOffset = null;
     _elapsed = 0;
+    _nextCue = _cueEvery;
+    _cueStep = 0;
+    _cheer = c.groupRun ? "Let's go! ${c.distanceLabel} with your club. Enjoy it!" : null;
+    if (_cheer != null) ref.read(voiceCoachProvider).say(_cheer!);
     setState(() => _phase = _RunPhase.running);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _elapsed = clock.now().difference(_startedAt!).inMilliseconds);
@@ -798,144 +834,163 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
       child: Scaffold(
         appBar: AppBar(title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
         body: PageBackground(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                const Spacer(),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: 190,
-                  height: 190,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      CircularProgressIndicator(
+          child: Column(
+            children: [
+              if (_phase == _RunPhase.saving || _phase == _RunPhase.done)
+                const Spacer()
+              else
+                Expanded(
+                  child: ClubMap(
+                    plan: c.plan,
+                    start: c.start,
+                    finish: c.finish,
+                    route: [for (final p in _tracker.route) p.point],
+                    me: _here,
+                    follow: _phase == _RunPhase.running,
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
                         value: progress,
-                        strokeWidth: 14,
+                        minHeight: 10,
                         backgroundColor: AppColors.surfaceHigh,
                         color: AppColors.primary,
                       ),
-                      Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(formatKm(_tracker.meters.round()), style: text.displaySmall),
-                            Text('of ${c.distanceLabel}', style: text.bodyLarge),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _Stat(label: tr('Time'), value: formatDuration(_elapsed)),
-                    _Stat(label: tr('Pace'), value: formatPace(_elapsed, _tracker.meters)),
-                    _Stat(label: tr('kcal'), value: '${(_tracker.meters / 1000 * c.kind.kcalPerKm).round()}'),
-                  ],
-                ),
-                const Spacer(),
-                if (_problem != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(_problem!, style: text.bodyLarge, textAlign: TextAlign.center),
-                  ),
-                ...switch (_phase) {
-                  _RunPhase.checking => [const CircularProgressIndicator()],
-                  _RunPhase.ready =>
-                    _problem == null
-                        ? [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.gps_fixed_rounded,
-                                  color: (_accuracy ?? 99) <= _goodEnough ? AppColors.primary : AppColors.amber,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _accuracy == null
-                                      ? 'GPS: searching…'
-                                      : 'GPS: ${RouteTracker.signal(_accuracy!)} (±${_accuracy!.round()} m)',
-                                  style: text.titleMedium,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              (_accuracy ?? 99) <= _goodEnough
-                                  ? 'Ready. Tap Start and go. It finishes by itself at ${c.distanceLabel}.'
-                                  : 'Waiting for a strong GPS signal. Stand in the open, away from tall buildings.',
-                              style: text.bodyMedium,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 12),
-                            GradientButton(
-                              label: tr('Start'),
-                              icon: Icons.play_arrow_rounded,
-                              onPressed: (_accuracy ?? 99) <= _goodEnough ? _go : null,
-                            ),
-                          ]
-                        : [GradientButton(label: tr('Try again'), icon: Icons.refresh_rounded, onPressed: _check)],
-                  _RunPhase.running => [
-                    if (_offRoute)
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _Stat(label: tr('Covered'), value: formatKm(_tracker.meters.round())),
+                        _Stat(label: tr('To go'), value: formatKm(math.max(0, c.distanceM - _tracker.meters).round())),
+                        _Stat(label: tr('Time'), value: formatDuration(_elapsed)),
+                        _Stat(label: tr('Pace'), value: formatPace(_elapsed, _tracker.meters).replaceAll(' /km', '')),
+                      ],
+                    ),
+                    if (_phase == _RunPhase.running && _cheer != null)
                       Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(top: 12),
+                        padding: const EdgeInsets.all(12),
+                        width: double.infinity,
                         decoration: BoxDecoration(
-                          color: AppColors.amber.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(12),
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(14),
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.wrong_location_rounded, color: AppColors.amber),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                tr('You are off the club route. Head back towards it.'),
-                                style: text.bodyMedium,
-                              ),
-                            ),
+                            const Text('💪', style: TextStyle(fontSize: 22)),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text(_cheer!, style: text.titleSmall)),
                           ],
                         ),
                       ),
-                    if (_toFinish != null && _tracker.meters >= c.distanceM)
+                    const SizedBox(height: 12),
+                    if (_problem != null)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(
-                          'Distance done! Head to the finish: ${formatKm(_toFinish!.round())} away.',
-                          style: text.titleMedium,
-                          textAlign: TextAlign.center,
-                        ),
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(_problem!, style: text.bodyLarge, textAlign: TextAlign.center),
                       ),
-                    OutlinedButton.icon(
-                      onPressed: _stop,
-                      icon: const Icon(Icons.stop_rounded),
-                      label: Text(tr('Stop')),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-                    ),
+                    ...switch (_phase) {
+                      _RunPhase.checking => [const CircularProgressIndicator()],
+                      _RunPhase.ready =>
+                        _problem == null
+                            ? [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.gps_fixed_rounded,
+                                      color: (_accuracy ?? 99) <= _goodEnough ? AppColors.primary : AppColors.amber,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      _accuracy == null
+                                          ? 'GPS: searching…'
+                                          : 'GPS: ${RouteTracker.signal(_accuracy!)} (±${_accuracy!.round()} m)',
+                                      style: text.titleMedium,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  (_accuracy ?? 99) <= _goodEnough
+                                      ? 'Ready. Tap Start and go. It finishes by itself at ${c.distanceLabel}.'
+                                      : 'Waiting for a strong GPS signal. Stand in the open, away from tall buildings.',
+                                  style: text.bodyMedium,
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 12),
+                                GradientButton(
+                                  label: tr('Start'),
+                                  icon: Icons.play_arrow_rounded,
+                                  onPressed: (_accuracy ?? 99) <= _goodEnough ? _go : null,
+                                ),
+                              ]
+                            : [GradientButton(label: tr('Try again'), icon: Icons.refresh_rounded, onPressed: _check)],
+                      _RunPhase.running => [
+                        if (_offRoute)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.amber.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.wrong_location_rounded, color: AppColors.amber),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    tr('You are off the club route. Head back towards it.'),
+                                    style: text.bodyMedium,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (_toFinish != null && _tracker.meters >= c.distanceM)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Text(
+                              'Distance done! Head to the finish: ${formatKm(_toFinish!.round())} away.',
+                              style: text.titleMedium,
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: _stop,
+                          icon: const Icon(Icons.stop_rounded),
+                          label: Text(tr('Stop')),
+                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                        ),
+                      ],
+                      _RunPhase.saving => [const CircularProgressIndicator()],
+                      _RunPhase.done => [
+                        Text(tr('Finished! 🎉'), style: text.headlineMedium),
+                        if (_xp > 0) Text('+$_xp XP', style: text.titleLarge?.copyWith(color: AppColors.primary)),
+                        Text(_result, style: text.bodyLarge, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        if (_rank != null) Text('You are #$_rank of $_of in the club.', style: text.titleMedium),
+                        const SizedBox(height: 12),
+                        GradientButton(
+                          label: tr('See my report'),
+                          icon: Icons.insights_rounded,
+                          onPressed: () => context.pushReplacement(Routes.runReport, extra: c.id),
+                        ),
+                        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('See ranking'))),
+                      ],
+                    },
                   ],
-                  _RunPhase.saving => [const CircularProgressIndicator()],
-                  _RunPhase.done => [
-                    Text(tr('Finished! 🎉'), style: text.headlineMedium),
-                    if (_xp > 0) Text('+$_xp XP', style: text.titleLarge?.copyWith(color: AppColors.primary)),
-                    Text(_result, style: text.bodyLarge, textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                    if (_rank != null) Text('You are #$_rank of $_of in the club.', style: text.titleMedium),
-                    const SizedBox(height: 12),
-                    GradientButton(
-                      label: tr('See my report'),
-                      icon: Icons.insights_rounded,
-                      onPressed: () => context.pushReplacement(Routes.runReport, extra: c.id),
-                    ),
-                    TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('See ranking'))),
-                  ],
-                },
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

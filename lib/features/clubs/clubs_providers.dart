@@ -120,6 +120,13 @@ final challengeResultsProvider = StreamProvider.autoDispose.family<List<Challeng
   return b.results(k.$1, k.$2);
 });
 
+/// Answers to a group run: (club, challenge).
+final groupRunRsvpsProvider = StreamProvider.autoDispose.family<List<Rsvp>, (String, String)>((ref, k) {
+  final b = ref.watch(clubsBackendProvider);
+  if (b == null) return Stream.value(const []);
+  return b.rsvps(k.$1, k.$2);
+});
+
 /// Bonus XP by id (once each): club challenges (by challenge id) and
 /// invites (`ref-joined`, `ref-UID`). Kept on this phone and added to
 /// the level.
@@ -209,10 +216,31 @@ final shareTextProvider = Provider<Future<void> Function(String text)>(
 
 /// Reminders for the challenges in [byClub] (club name → its challenges)
 /// that start within the next week: 15 minutes before, and at the start.
-List<(DateTime, String, String)> clubReminderItems(Map<String, List<ClubChallenge>> byClub, DateTime now) => [
+/// Group runs only remind members who said they're participating or
+/// interested ([joining] holds those group run ids), and at the start time
+/// say "start running now".
+List<(DateTime, String, String)> clubReminderItems(
+  Map<String, List<ClubChallenge>> byClub,
+  DateTime now, {
+  Set<String> joining = const {},
+}) => [
   for (final MapEntry(key: club, value: list) in byClub.entries)
     for (final c in list)
-      if (c.startsAt.isAfter(now) && c.startsAt.isBefore(now.add(const Duration(days: 7)))) ...[
+      if (c.groupRun &&
+          joining.contains(c.id) &&
+          c.startsAt.isAfter(now) &&
+          c.startsAt.isBefore(now.add(const Duration(days: 7)))) ...[
+        (
+          c.startsAt.subtract(const Duration(minutes: 30)),
+          '${c.title} in 30 minutes 🏃',
+          '$club group run${c.startName.isEmpty ? '' : ' from ${c.startName}'}. Turn on location and head to the start.',
+        ),
+        (
+          c.startsAt,
+          'Start running now! 🏁 ${c.title}',
+          '$club: the group run has started. Open FittArc and tap Start; your timer starts when you do.',
+        ),
+      ] else if (!c.groupRun && c.startsAt.isAfter(now) && c.startsAt.isBefore(now.add(const Duration(days: 7)))) ...[
         (
           c.startsAt.subtract(const Duration(minutes: 15)),
           '${c.title} starts in 15 minutes',
@@ -227,15 +255,23 @@ Future<void> planClubReminders(Ref ref) async {
   final b = ref.read(clubsBackendProvider);
   final ids = ref.read(myClubIdsProvider).value ?? const <String>{};
   if (b == null) return;
+  final uid = ref.read(friendsUidProvider);
   final byClub = <String, List<ClubChallenge>>{};
+  final joining = <String>{};
+  final now = clock.now();
   for (final id in ids) {
     try {
       final club = await b.watchClub(id).first;
       if (club == null) continue;
-      byClub[club.name] = await b.challenges(id).first;
+      final list = await b.challenges(id).first;
+      byClub[club.name] = list;
+      for (final c in list) {
+        if (!c.groupRun || uid == null || !c.startsAt.isAfter(now)) continue;
+        if ((await b.myRsvp(id, c.id, uid))?.notify ?? false) joining.add(c.id);
+      }
     } catch (_) {}
   }
-  await Reminders.scheduleClub(clubReminderItems(byClub, clock.now()));
+  await Reminders.scheduleClub(clubReminderItems(byClub, clock.now(), joining: joining));
 }
 
 final clubReminderPlannerProvider = Provider<void>((ref) {
@@ -273,3 +309,9 @@ final clubUnreadProvider = Provider.autoDispose.family<int, String>((ref, club) 
   final msgs = ref.watch(clubMessagesProvider(club)).value ?? const <ClubMessage>[];
   return msgs.where((m) => m.uid != me && m.at.millisecondsSinceEpoch > seen).length;
 });
+
+/// Plans club reminders again now (after answering a group run).
+final replanClubRemindersProvider = Provider<Future<void> Function()>(
+  (ref) =>
+      () => planClubReminders(ref),
+);

@@ -76,6 +76,14 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Club invite links (https://fittarc.in/join/CODE), like Telegram group links.
+                 Opens straight in the app once fittarc.in/.well-known/assetlinks.json lists this app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="fittarc.in" android:pathPrefix="/join/"/>
+            </intent-filter>
             <!-- Health Connect asks for the reason before it lets the app read. -->
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"/>

@@ -337,7 +337,14 @@ class RunReportCard extends StatelessWidget {
                     padding: const EdgeInsets.all(14),
                     child: r.route.length < 2
                         ? Center(child: Text(tr('Route'), style: body(11, muted)))
-                        : RouteSketch(route: r.route, color: accent),
+                        : Stack(
+                            children: [
+                              Positioned.fill(
+                                child: RouteSketch(route: r.route, color: accent),
+                              ),
+                              const FittArcMapLabel(alignment: Alignment.topRight),
+                            ],
+                          ),
                   ),
                 ),
                 const SizedBox(height: 12),

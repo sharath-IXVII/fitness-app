@@ -96,6 +96,12 @@ class _ClubMapState extends State<ClubMap> {
         // No map pictures in widget tests (no network, no cache folder).
         if (!_inTests)
           TileLayer(
+            // FittArc's own map look: muted greyscale streets washed in the
+            // app's colours, so the route and pins stand out.
+            tileBuilder: (context, tile, _) => ColorFiltered(
+              colorFilter: ColorFilter.mode(AppColors.primary.withValues(alpha: 0.10), BlendMode.srcATop),
+              child: ColorFiltered(colorFilter: _brandMatrix, child: tile),
+            ),
             urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'com.GetYr_io.FittArc',
             maxZoom: 19,
@@ -145,10 +151,42 @@ class _ClubMapState extends State<ClubMap> {
               ),
           ],
         ),
+        const FittArcMapLabel(),
         SimpleAttributionLayer.singleLink(text: '© OpenStreetMap contributors'),
       ],
     );
   }
+}
+
+/// Desaturates and lightens map tiles (keeps a hint of colour for parks/water).
+const _brandMatrix = ColorFilter.matrix([
+  0.45, 0.35, 0.08, 0, 30, //
+  0.30, 0.50, 0.08, 0, 30, //
+  0.30, 0.35, 0.25, 0, 34, //
+  0, 0, 0, 1, 0,
+]);
+
+/// "FITTARC" in a corner of every FittArc map: the name in text only.
+class FittArcMapLabel extends StatelessWidget {
+  const FittArcMapLabel({super.key, this.alignment = Alignment.topLeft});
+
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: alignment,
+    child: Padding(
+      padding: const EdgeInsets.all(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(6)),
+        child: Text(
+          'FITTARC',
+          style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w900, fontSize: 11, letterSpacing: 2),
+        ),
+      ),
+    ),
+  );
 }
 
 final _inTests = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');

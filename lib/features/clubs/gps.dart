@@ -50,18 +50,22 @@ class Gps {
   Stream<GpsFix> track() {
     final settings = defaultTargetPlatform == TargetPlatform.android
         ? AndroidSettings(
-            accuracy: LocationAccuracy.best,
-            distanceFilter: 5,
-            intervalDuration: const Duration(seconds: 2),
+            // Google's fused location (GPS + Wi-Fi + motion sensors), every
+            // second; the tracker drops noisy or impossible readings.
+            accuracy: LocationAccuracy.bestForNavigation,
+            forceLocationManager: false,
+            distanceFilter: 2,
+            intervalDuration: const Duration(seconds: 1),
             foregroundNotificationConfig: const ForegroundNotificationConfig(
               notificationTitle: 'FittArc challenge running',
               notificationText: 'Measuring your route. Open FittArc to see your progress.',
               enableWakeLock: true,
             ),
           )
-        : const LocationSettings(accuracy: LocationAccuracy.best, distanceFilter: 5);
-    return Geolocator.getPositionStream(locationSettings: settings)
-        .map((p) => GpsFix(p.latitude, p.longitude, p.accuracy, p.timestamp));
+        : const LocationSettings(accuracy: LocationAccuracy.bestForNavigation, distanceFilter: 2);
+    return Geolocator.getPositionStream(locationSettings: settings).map(
+      (p) => GpsFix(p.latitude, p.longitude, p.accuracy, p.timestamp, speed: p.speed, speedAccuracy: p.speedAccuracy),
+    );
   }
 }
 

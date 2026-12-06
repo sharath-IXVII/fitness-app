@@ -113,7 +113,7 @@ class _RingScreenState extends ConsumerState<RingScreen> {
     final text = Theme.of(context).textTheme;
     final info = widget.info;
     if (info.isSleep) return SleepRing(info: info);
-    final routine = routineById(ref.watch(routinesProvider), info.routineId);
+    final routine = routineById(ref.watch(routinesProvider), info.routineId).forAlarm();
     final canSnooze = !info.hardMode && info.snoozesLeft > 0;
 
     return PopScope(

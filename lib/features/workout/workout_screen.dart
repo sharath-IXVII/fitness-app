@@ -60,7 +60,11 @@ class WorkoutScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
-  late final Routine _routine = widget.args.routine ?? routineById(ref.read(routinesProvider), widget.args.routineId);
+  late final Routine _routine = () {
+    final r = widget.args.routine ?? routineById(ref.read(routinesProvider), widget.args.routineId);
+    // A ringing alarm only asks for moves the camera counts reliably.
+    return widget.args.ring != null ? r.forAlarm() : r;
+  }();
   late final WorkoutSession _session = WorkoutSession(_routine);
   late final PoseCamera _camera = PoseCamera(onPose: _onPose);
   final _clock = Stopwatch()..start();

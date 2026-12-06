@@ -41,6 +41,42 @@ class Routine {
     steps: [for (final s in j['steps'] as List) RoutineStep.fromJson(s as Map<String, dynamic>)],
   );
 
+  /// The version of this routine a wake-up alarm asks for: only
+  /// [Exercise.alarmFriendly] moves. Others are swapped for one the camera
+  /// counts reliably (timed holds become reps), and repeats are merged.
+  /// The gentle routine (60 and over) only ever gets squats: no jumping.
+  Routine forAlarm() {
+    if (steps.every((s) => s.exercise.alarmFriendly) && steps.isNotEmpty) return this;
+    final low = id == gentle.id;
+    final out = <RoutineStep>[];
+    for (final s in steps) {
+      final e = s.exercise.alarmFriendly && !(low && s.exercise != Exercise.squat)
+          ? s.exercise
+          : _alarmSwap(s.exercise, low);
+      final reps = s.exercise.timed ? (s.target / 3).round().clamp(6, 20) : s.target;
+      final i = out.indexWhere((o) => o.exercise == e);
+      if (i >= 0) {
+        out[i] = RoutineStep(e, (out[i].target + reps).clamp(1, 40));
+      } else {
+        out.add(RoutineStep(e, reps));
+      }
+    }
+    if (out.isEmpty) out.addAll(beginnerAlarmSteps);
+    return Routine(id: id, name: name, steps: out, builtIn: builtIn);
+  }
+
+  static Exercise _alarmSwap(Exercise e, bool low) {
+    if (low) return Exercise.squat;
+    return switch (e.group) {
+      ExerciseGroup.upper => Exercise.jumpingJack,
+      ExerciseGroup.core => Exercise.highKnees,
+      ExerciseGroup.cardio => Exercise.jumpingJack,
+      ExerciseGroup.legs => Exercise.squat,
+    };
+  }
+
+  static const beginnerAlarmSteps = [RoutineStep(Exercise.squat, 10), RoutineStep(Exercise.jumpingJack, 10)];
+
   static const beginner = Routine(
     id: 'beginner',
     name: 'Beginner',

@@ -50,6 +50,10 @@ abstract class RepCounter {
 
   Duration? _lastRep;
 
+  /// Shortest time between two counted reps. Alternating-leg moves are
+  /// faster than one whole-body rep, so they may lower it.
+  Duration get repGap => minRepGap;
+
   /// Value compared against the routine target (reps, or whole seconds).
   int get progress => reps;
 
@@ -57,7 +61,7 @@ abstract class RepCounter {
   bool update(Landmarks? landmarks, Duration now);
 
   bool countRep(Duration now) {
-    if (_lastRep != null && now - _lastRep! < minRepGap) return false;
+    if (_lastRep != null && now - _lastRep! < repGap) return false;
     _lastRep = now;
     reps++;
     return true;
@@ -137,9 +141,11 @@ double _ramp(double v, double from, double to) => ((v - from) / (to - from)).cla
 
 // ---------------------------------------------------------------- counters
 
-/// Down when knees bend below ~100°, a rep when standing back up past ~160°.
+/// Down when knees bend below ~115° (a comfortable squat, not a deep one),
+/// a rep when standing back up past ~155°. Phone-camera knee angles read a
+/// little open, so a stricter "down" missed ordinary squats.
 class SquatCounter extends RepCounter {
-  static const down = 100.0, up = 160.0;
+  static const down = 115.0, up = 155.0;
   final _knee = _Smooth();
   bool _isDown = false;
   double _deepest = 180;
@@ -217,9 +223,11 @@ class PushUpCounter extends RepCounter {
   }
 }
 
-/// Open = hands above the head and feet wider than the shoulders; a rep is
-/// counted when the user returns to closed.
+/// Open = hands above the shoulders and feet wider than ~1.2 shoulder widths;
+/// a rep is counted when the user returns to closed (arms down, feet under
+/// ~1.15 shoulder widths). Loose enough for a half-awake jack.
 class JumpingJackCounter extends RepCounter {
+  static const openFeet = 1.2, closedFeet = 1.15;
   bool _isOpen = false;
 
   @override
@@ -243,9 +251,9 @@ class JumpingJackCounter extends RepCounter {
     final armsDown = lw.y > shoulderY && rw!.y > shoulderY;
     motion = (_ramp(feet, 1.0, 1.6) + (armsUp ? 1 : 0)) / 2;
 
-    if (!_isOpen && armsUp && feet > 1.3) {
+    if (!_isOpen && armsUp && feet > openFeet) {
       _isOpen = true;
-    } else if (_isOpen && armsDown && feet < 1.1) {
+    } else if (_isOpen && armsDown && feet < closedFeet) {
       _isOpen = false;
       return countRep(now);
     }
@@ -288,9 +296,15 @@ class LungeCounter extends RepCounter {
   }
 }
 
-/// Every knee lift up to around hip height counts as one rep.
+/// Every knee lift counts as one rep once the knee is well up towards hip
+/// height (about two thirds of the way); each leg is tracked separately.
 class HighKneesCounter extends RepCounter {
+  static const lifted = 0.65, lowered = 0.3;
   final _up = {_Side.left: false, _Side.right: false};
+
+  // Left and right knees alternate quickly, so allow a shorter gap.
+  @override
+  Duration get repGap => const Duration(milliseconds: 200);
 
   @override
   bool update(Landmarks? lm, Duration now) {
@@ -313,10 +327,10 @@ class HighKneesCounter extends RepCounter {
       // 0 when the knee hangs at rest (~0.9 torso below the hip), 1 at hip height.
       final lift = _ramp(knee.y - hipY, torso * 0.9, torso * 0.15);
       best = math.max(best, lift);
-      if (!_up[side]! && lift > 0.85) {
+      if (!_up[side]! && lift > lifted) {
         _up[side] = true;
         counted = countRep(now) || counted;
-      } else if (_up[side]! && lift < 0.4) {
+      } else if (_up[side]! && lift < lowered) {
         _up[side] = false;
       }
     }

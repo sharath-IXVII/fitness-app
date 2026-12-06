@@ -148,6 +148,12 @@ enum Exercise {
 
   String formatTarget(int target) => timed ? '${target}s' : '$target';
 
+  /// Big, whole-body movements the front camera counts reliably, even in a
+  /// dim bedroom with a sleepy user: the only exercises a wake-up alarm asks
+  /// for. Floor and side-on moves (push-ups, knee push-ups, planks…) are often
+  /// missed by the camera, which would leave the alarm ringing.
+  bool get alarmFriendly => this == squat || this == jumpingJack || this == highKnees;
+
   /// A sensible starting target when added to a routine.
   int get defaultTarget => switch (this) {
     plank || wallSit => 30,

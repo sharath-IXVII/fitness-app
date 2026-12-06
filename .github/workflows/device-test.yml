@@ -1,4 +1,4 @@
-# Runs the real app on an Android 14 phone emulator and taps through every
+# Runs the real app on an Android 12 phone emulator (14 kept going offline) and taps through every
 # screen (integration_test/app_tour_test.dart). Screenshots, an error report
 # and the phone's crash log are published to the "device-test" release, so
 # problems that only show on a real phone are found after every change.
@@ -54,20 +54,22 @@ jobs:
       - name: Run the app on an Android phone
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          target: google_apis
+          api-level: 31
+          target: default
+          cores: 3
           arch: x86_64
           profile: pixel_6
-          ram-size: 4096M
+          ram-size: 3072M
           disk-size: 8G
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-front emulated -camera-back emulated -memory 4096
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-front emulated -camera-back emulated
           emulator-boot-timeout: 900
           script: |
             mkdir -p results
             adb logcat -c || true
             nohup adb logcat -v time > results/logcat.txt 2>&1 &
             timeout 40m flutter test integration_test/app_tour_test.dart -d emulator-5554 --reporter expanded 2>&1 | tee results/tour.log || true
+            adb devices | tee results/devices.txt || true
             timeout 2m adb pull /sdcard/Android/data/com.GetYr_io.FittArc/files/tour results/ || true
             grep -E "FATAL EXCEPTION|AndroidRuntime|E/flutter|ANR in|lowmemorykiller|Fatal signal" results/logcat.txt > results/crashes.txt || true
             grep TOUR results/tour.log > results/progress.txt || true

@@ -66,7 +66,7 @@ void main() {
       await _wait(t, 2800); // success animation plays over the next screen
 
       await _tap(t, 'Get started');
-      await t.enterText(find.byType(TextField), 'Sharath Kumar');
+      await t.enterText(find.byType(TextField), 'Asha Rao');
       await _wait(t, 200);
       await _tap(t, 'Continue');
       await _tap(t, 'Male');
@@ -96,7 +96,7 @@ void main() {
       expect(find.text('Day streak'), findsOneWidget);
       await t.scrollUntilVisible(find.text("TODAY'S SCORE"), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text("TODAY'S SCORE"), findsOneWidget);
-      expect(prefs.getString('profile.v1'), contains('Sharath Kumar'));
+      expect(prefs.getString('profile.v1'), contains('Asha Rao'));
 
       // A default alarm was created from the wake-up time.
       expect(prefs.getString('alarms.v1'), contains('"routine":"beginner"'));

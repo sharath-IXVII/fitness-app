@@ -84,8 +84,31 @@ void main() {
       t.view.physicalSize = size * ratio;
       t.view.devicePixelRatio = ratio;
       addTearDown(t.view.reset);
+      // A user a few weeks in: a history of days, so the calendar and
+      // streak look lived-in, and the first-steps card already put away.
+      final today = DateTime.now();
+      String day(int back) {
+        final d = DateTime(today.year, today.month, today.day - back);
+        return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      }
+
+      final history = <String, Object>{
+        for (var i = 1; i < 42; i++)
+          if (i <= 12 || i % 9 != 5)
+            'log.v1.${day(i)}': jsonEncode({
+              'workout': i % 4 != 3,
+              'water': 2700 + (i * 137) % 700,
+              'steps': i % 3 == 0 ? 7000 : 10600 + (i * 811) % 3000,
+              'meals': 3,
+              'protein': i % 2 == 0 ? 120 : 80,
+            }),
+        'log.v1.${day(0)}': jsonEncode({'workout': true, 'water': 1750, 'steps': 7420, 'meals': 2, 'protein': 48}),
+        'app.firstUse.v1': DateTime(today.year, today.month, today.day - 41).toIso8601String(),
+        'start.hidden.v1': true,
+      };
       SharedPreferences.setMockInitialValues({
-        'auth.demo.v1': jsonEncode({'uid': 'demo', 'method': 'google', 'name': 'Sharath'}),
+        ...history,
+        'auth.demo.v1': jsonEncode({'uid': 'demo', 'method': 'google', 'name': 'GetYr_io'}),
         'guide.health.v1': true,
         'guide.alarm.v1': true,
         'health.arc.v1': jsonEncode({
@@ -93,7 +116,7 @@ void main() {
             '2026-10-${(27 - i).toString().padLeft(2, '0')}': [18.0, 22.5, 0.0, 14.0, 31.0][i],
         }),
         'profile.v1': jsonEncode({
-          'name': 'Sharath',
+          'name': 'GetYr_io',
           'gender': 'male',
           'age': 24,
           'heightCm': 170,

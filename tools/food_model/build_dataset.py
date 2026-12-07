@@ -43,7 +43,7 @@ ONLY = [d for d in os.environ.get("ONLY", "").split(",") if d]  # quick test run
 TASKS = set(os.environ.get("TASKS", "dishes,thali,hf").split(","))
 # Which share of the dishes this part takes (defaults to PART).
 SPLIT = int(os.environ.get("SPLIT", str(PART)))
-UA = {"User-Agent": "FoodDatasetBuilder/1.0 (https://github.com/sharath-IXVII; dataset script) python-requests"}
+UA = {"User-Agent": "FoodDatasetBuilder/1.0 (dataset script) python-requests"}
 FREE = re.compile(r"^(cc0|public domain|pd|cc by(-sa)? [0-9.]+)", re.I)
 IDS = list(DISHES)
 OUT = DATA / f"part{PART}"

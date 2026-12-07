@@ -73,7 +73,7 @@ class ConsistencyCard extends StatelessWidget {
             showDuration: const Duration(seconds: 5),
             child: Row(
               children: [
-                Text(tr('❄️'), style: Theme.of(context).textTheme.titleSmall),
+                Icon(Icons.ac_unit_rounded, size: 18, color: AppColors.primary),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(

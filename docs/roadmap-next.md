@@ -11,7 +11,7 @@ Owner's inputs, kept as written, with notes on what each one needs.
 - Friend by code, or by finishing a challenge together (already built).
 - Pick a partner, or make a group, to go to workouts together.
 - Ego nudges: if one partner is burning calories and keeping streaks, the other gets a push such as
-  "Sharath finished today's goals. What are you doing?" (make it opt-in, easy to mute).
+  "Ravi finished today's goals. What are you doing?" (make it opt-in, easy to mute).
 - Partner / group challenges, for example a Winter Arc challenge together. If one person breaks it, the group badge is lost for everyone.
 - Needs: chat storage in Firestore, report and block, mute, rules, content rating and Data safety updates
   (user-to-user text turns on Google's user-generated-content policy: reporting, blocking, moderation).

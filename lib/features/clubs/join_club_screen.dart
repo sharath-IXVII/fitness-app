@@ -1,4 +1,5 @@
 import '../../core/i18n/i18n.dart';
+import '../../core/errors.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,8 +48,8 @@ class _JoinClubScreenState extends ConsumerState<JoinClubScreen> {
       context.push(Routes.club, extra: club.id);
     } on FriendsFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = tr("Couldn't open the club. Check your internet."));
+    } catch (e) {
+      if (mounted) setState(() => _error = errorText(e, tr("Couldn't open the club. Check your internet.")));
     }
   }
 

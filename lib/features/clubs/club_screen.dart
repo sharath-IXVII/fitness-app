@@ -1,4 +1,5 @@
 import '../../core/i18n/i18n.dart';
+import '../../core/errors.dart';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
@@ -46,8 +47,8 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
       await action();
     } on FriendsFailure catch (e) {
       _say(e.message);
-    } catch (_) {
-      _say(failed);
+    } catch (e) {
+      _say(errorText(e, failed));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -258,8 +259,8 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
       setState(() => _busy = true);
       try {
         code = await ref.read(clubsBackendProvider)!.inviteCode(club.id);
-      } catch (_) {
-        _say("Couldn't make an invite code. Check your internet.");
+      } catch (e) {
+        _say(errorText(e, "Couldn't make an invite code. Check your internet."));
       } finally {
         if (mounted) setState(() => _busy = false);
       }

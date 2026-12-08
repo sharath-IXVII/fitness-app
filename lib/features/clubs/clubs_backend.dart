@@ -178,6 +178,15 @@ class ClubsBackend {
 
   /// The owner closes the club for everyone.
   Future<void> deleteClub(String club, String uid) async {
+    // Challenges with their answers and results first (while still a member).
+    for (final ch in (await _challenges(club).get()).docs) {
+      for (final sub in const ['rsvp', 'results']) {
+        for (final d in (await ch.reference.collection(sub).get()).docs) {
+          await d.reference.delete();
+        }
+      }
+      await ch.reference.delete();
+    }
     for (final m in (await _messages(club).get()).docs) {
       await m.reference.delete();
     }
@@ -418,6 +427,14 @@ class ClubsBackend {
       }
       for (final m in (await _messages(c.id).where('uid', isEqualTo: uid).get()).docs) {
         await m.reference.delete();
+      }
+      // Their answers to challenges and their results carry their name.
+      for (final ch in (await _challenges(c.id).get()).docs) {
+        for (final sub in const ['rsvp', 'results']) {
+          try {
+            await ch.reference.collection(sub).doc(uid).delete();
+          } catch (_) {}
+        }
       }
       await leave(c.id, uid);
     }

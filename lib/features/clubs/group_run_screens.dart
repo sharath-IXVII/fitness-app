@@ -1,4 +1,5 @@
 import '../../core/i18n/i18n.dart';
+import '../../core/errors.dart';
 
 import 'package:clock/clock.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
@@ -19,6 +20,7 @@ import 'domain/club.dart';
 import 'domain/club_challenge.dart';
 import 'gps.dart';
 import 'widgets/club_map.dart';
+import 'widgets/place_search.dart';
 import 'widgets/route_map.dart' show LatLngPair;
 
 final _when = DateFormat('EEE d MMM, h:mm a');
@@ -61,6 +63,9 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
   bool _routing = false, _busy = false;
   String? _error;
   int _routeRun = 0;
+
+  /// A searched place to fly to, and the map's centre (to search nearby).
+  LatLngPair? _focus, _view;
 
   bool get _group => widget.groupRun;
 
@@ -204,8 +209,8 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
       setState(() => _error = e.message);
     } on FirebaseException catch (e) {
       setState(() => _error = postErrorMessage(e.code));
-    } catch (_) {
-      setState(() => _error = "Couldn't post it. Check your internet.");
+    } catch (e) {
+      setState(() => _error = errorText(e, "Couldn't post it. Check your internet."));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -240,6 +245,8 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
                   me: _here,
                   center: _here ?? widget.club.location,
                   onTap: _tap,
+                  focus: _focus,
+                  onMoved: (c) => _view = c,
                 ),
                 Positioned(
                   left: 12,
@@ -250,6 +257,22 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        PlaceSearchBox(
+                          near: _view ?? _here ?? widget.club.location,
+                          hint: switch (_pick) {
+                            _Pick.start => 'Search the source, e.g. Mysore Palace',
+                            _Pick.checkpoint => 'Search a checkpoint',
+                            _Pick.finish => 'Search the destination',
+                          },
+                          onPick: (place) {
+                            if (_pick == _Pick.start && _place.text.trim().isEmpty) {
+                              _place.text = place.name.length > 40 ? place.name.substring(0, 40) : place.name;
+                            }
+                            setState(() => _focus = place.point);
+                            _tap(place.point);
+                          },
+                        ),
+                        const SizedBox(height: 8),
                         SegmentedButton<_Pick>(
                           showSelectedIcon: false,
                           style: const ButtonStyle(

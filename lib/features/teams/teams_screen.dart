@@ -1,4 +1,5 @@
 import '../../core/i18n/i18n.dart';
+import '../../core/errors.dart';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
@@ -47,8 +48,8 @@ class TeamsSection extends ConsumerWidget {
       if (context.mounted) context.push(Routes.team, extra: t.id);
     } on FriendsFailure catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text("Couldn't reach FittArc. Check your internet.")));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(errorText(e, "Couldn't reach FittArc. Check your internet."))));
     }
   }
 

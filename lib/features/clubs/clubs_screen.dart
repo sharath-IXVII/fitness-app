@@ -1,4 +1,5 @@
 import '../../core/i18n/i18n.dart';
+import '../../core/errors.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -78,8 +79,8 @@ class _ClubsScreenState extends ConsumerState<ClubsScreen> {
                   if (d.mounted) Navigator.of(d).pop(c);
                 } on FriendsFailure catch (e) {
                   setD(() => error = e.message);
-                } catch (_) {
-                  setD(() => error = "Couldn't check the code. Check your internet.");
+                } catch (e) {
+                  setD(() => error = errorText(e, "Couldn't check the code. Check your internet."));
                 }
               },
               child: Text(tr('Find club')),
@@ -400,8 +401,8 @@ class _CreateClubSheetState extends ConsumerState<_CreateClubSheet> {
       context.push(Routes.club, extra: club.id);
     } on FriendsFailure catch (e) {
       setState(() => _error = e.message);
-    } catch (_) {
-      setState(() => _error = "Couldn't create the club. Check your internet.");
+    } catch (e) {
+      setState(() => _error = errorText(e, "Couldn't create the club. Check your internet."));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

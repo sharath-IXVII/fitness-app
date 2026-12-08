@@ -1,4 +1,5 @@
 import '../../core/i18n/i18n.dart';
+import '../../core/errors.dart';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
@@ -180,10 +181,11 @@ class FriendsScreen extends ConsumerWidget {
       if (context.mounted) startChallengeWorkout(context, joined);
     } on FriendsFailure catch (e) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
+    } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text("Couldn't reach Friends. Check your internet and try again.")));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errorText(e, "Couldn't reach Friends. Check your internet and try again."))),
+        );
       }
     }
   }
@@ -247,10 +249,10 @@ class _ChallengeSheetState extends ConsumerState<_ChallengeSheet> {
       }
     } on FriendsFailure catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text("Couldn't send. Check your internet.")));
+            .showSnackBar(SnackBar(content: Text(errorText(e, "Couldn't send. Check your internet."))));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -399,10 +401,11 @@ class _AddFriendsCard extends ConsumerWidget {
       }
     } on FriendsFailure catch (e) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
+    } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text("Couldn't reach Friends. Check your internet and try again.")));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errorText(e, "Couldn't reach Friends. Check your internet and try again."))),
+        );
       }
     }
   }
@@ -424,8 +427,8 @@ class _AddFriendsCard extends ConsumerWidget {
       );
     } on FriendsFailure catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text("Couldn't reach Friends. Check your internet.")));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(errorText(e, "Couldn't reach Friends. Check your internet."))));
     }
   }
 
@@ -523,10 +526,10 @@ class _FriendRequests extends ConsumerWidget {
         if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
       } on FriendsFailure catch (e) {
         if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-      } catch (_) {
+      } catch (e) {
         if (context.mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text("Couldn't do that. Check your internet.")));
+              .showSnackBar(SnackBar(content: Text(errorText(e, "Couldn't do that. Check your internet."))));
         }
       }
     }
@@ -854,10 +857,11 @@ class FriendProfileScreen extends ConsumerWidget {
           'block' => b.block(me.uid, p.uid),
           _ => b.report(me.uid, p.uid, 'reported from profile'),
         }.timeout(const Duration(seconds: 15));
-      } catch (_) {
+      } catch (e) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text("Couldn't do that. Check your internet and try again.")));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(errorText(e, "Couldn't do that. Check your internet and try again."))));
         }
         return;
       }

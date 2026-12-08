@@ -1,4 +1,5 @@
 import '../../core/i18n/i18n.dart';
+import '../../core/errors.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -262,8 +263,8 @@ class _NewChallengeSheetState extends ConsumerState<_NewChallengeSheet> {
       if (mounted) Navigator.of(context).pop();
     } on FriendsFailure catch (e) {
       setState(() => _error = e.message);
-    } catch (_) {
-      setState(() => _error = "Couldn't create it. Check your internet.");
+    } catch (e) {
+      setState(() => _error = errorText(e, "Couldn't create it. Check your internet."));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -835,8 +836,8 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
       } catch (_) {}
     } on FriendsFailure catch (e) {
       _result = e.message;
-    } catch (_) {
-      _result = "Couldn't save your time. Check your internet.";
+    } catch (e) {
+      _result = errorText(e, "Couldn't save your time. Check your internet.");
     }
     // The member's own report, kept on this phone for 5 hours.
     await ref

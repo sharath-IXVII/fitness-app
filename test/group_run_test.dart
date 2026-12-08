@@ -181,6 +181,31 @@ void main() {
     expect(legs, [((0.0, 0.0), (1.0, 0.0)), ((1.0, 0.0), (1.0, 1.0))]);
     expect(r, [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.5), (1.0, 1.0)]);
   });
+
+  test('deleting an account or a club removes challenge answers and results', () async {
+    final db = FakeFirebaseFirestore();
+    final b = ClubsBackend(db);
+    final club = await b.create(uid: 'asha', myName: 'Asha', name: 'Lake Runners', about: '', kind: ClubKind.running);
+    await b.join(club.id, uid: 'ravi', myName: 'Ravi', clubName: club.name, kind: club.kind);
+    final id = await b.createChallenge(
+      club.id,
+      uid: 'asha',
+      title: 'Lake loop',
+      kind: ActivityKind.run,
+      distanceM: 3000,
+      startsAt: DateTime(2026, 12, 8, 6),
+      endsAt: DateTime(2026, 12, 11, 6),
+    );
+    await b.setRsvp(club.id, id, uid: 'ravi', myName: 'Ravi', status: RsvpStatus.going);
+    await b.setRsvp(club.id, id, uid: 'asha', myName: 'Asha', status: RsvpStatus.going);
+    await db.doc('clubs/${club.id}/challenges/$id/results/ravi').set({'name': 'Ravi', 'timeMs': 1, 'distanceM': 3000});
+    await b.deleteMe('ravi');
+    expect((await db.doc('clubs/${club.id}/challenges/$id/rsvp/ravi').get()).exists, isFalse);
+    expect((await db.doc('clubs/${club.id}/challenges/$id/results/ravi').get()).exists, isFalse);
+    await b.deleteClub(club.id, 'asha');
+    expect((await db.collection('clubs/${club.id}/challenges').get()).docs, isEmpty);
+    expect((await db.doc('clubs/${club.id}/challenges/$id/rsvp/asha').get()).exists, isFalse);
+  });
 }
 
 typedef LatLngPairT = (double, double);

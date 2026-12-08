@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -33,7 +34,15 @@ class ClubMap extends StatefulWidget {
     this.interactive = true,
     this.checkpoints = const [],
     this.passed = const {},
+    this.focus,
+    this.onMoved,
   });
+
+  /// When this changes, the map flies there (a searched place).
+  final LatLngPair? focus;
+
+  /// Called with the centre of the map whenever it's moved.
+  final void Function(LatLngPair center)? onMoved;
 
   /// Numbered checkpoints between the start and the finish.
   final List<LatLngPair> checkpoints;
@@ -82,7 +91,9 @@ class _ClubMapState extends State<ClubMap> {
   void didUpdateWidget(ClubMap old) {
     super.didUpdateWidget(old);
     if (!_ready) return;
-    if (widget.follow && widget.me != null && widget.me != old.me) {
+    if (widget.focus != null && widget.focus != old.focus) {
+      _controller.move(_ll(widget.focus!), math.max(_controller.camera.zoom, 16));
+    } else if (widget.follow && widget.me != null && widget.me != old.me) {
       _controller.move(_ll(widget.me!), _controller.camera.zoom < 15 ? 16 : _controller.camera.zoom);
     } else if (!widget.follow &&
         widget.onTap == null &&
@@ -102,6 +113,9 @@ class _ClubMapState extends State<ClubMap> {
         initialZoom: centre == null ? 11 : 15,
         initialCameraFit: widget.follow ? null : _fit,
         onMapReady: () => _ready = true,
+        onPositionChanged: widget.onMoved == null
+            ? null
+            : (camera, _) => widget.onMoved!((camera.center.latitude, camera.center.longitude)),
         onTap: widget.onTap == null ? null : (_, p) => widget.onTap!((p.latitude, p.longitude)),
         interactionOptions: InteractionOptions(
           flags: widget.interactive ? InteractiveFlag.all & ~InteractiveFlag.rotate : InteractiveFlag.none,

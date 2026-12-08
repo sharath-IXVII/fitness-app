@@ -3,38 +3,49 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget _app(PlaceFinder f, void Function(Place) onPick) => ProviderScope(
+final _key = GlobalKey<PlaceSearchBoxState>();
+
+Widget _app(PlaceFinder f, void Function(Place) onPick, {void Function(bool)? onActive}) => ProviderScope(
   overrides: [placeFinderProvider.overrideWithValue(f)],
   child: MaterialApp(
     home: Scaffold(
-      body: PlaceSearchBox(onPick: onPick, near: (12.3, 76.6)),
+      body: PlaceSearchBox(key: _key, onPick: onPick, near: (12.3, 76.6), onActive: onActive),
     ),
   ),
 );
 
 void main() {
-  testWidgets('type a place, see suggestions, pick one', (t) async {
+  testWidgets('type a place, press Search, pick a match', (t) async {
     final asked = <String>[];
+    final active = <bool>[];
     Place? picked;
     await t.pumpWidget(
-      _app((q, near) async {
-        asked.add(q);
-        expect(near, (12.3, 76.6));
-        return const [Place('Mysore Palace', 'Mysuru, Karnataka', (12.3052, 76.6552))];
-      }, (p) => picked = p),
+      _app(
+        (q, near) async {
+          asked.add(q);
+          expect(near, (12.3, 76.6));
+          return const [Place('Mysore Palace', 'Mysuru, Karnataka', (12.3052, 76.6552))];
+        },
+        (p) => picked = p,
+        onActive: active.add,
+      ),
     );
-    await t.enterText(find.byType(TextField), 'Mys');
-    await t.pump(const Duration(milliseconds: 100));
-    await t.enterText(find.byType(TextField), 'Mysore Pal');
-    await t.pump(const Duration(milliseconds: 1100));
+    await t.tap(find.byType(TextField));
+    await t.enterText(find.byType(TextField), 'Mysore Palace');
     await t.pump();
-    expect(asked, ['Mysore Pal']); // debounced: one lookup
-    await t.tap(find.text('Mysore Palace'));
+    expect(asked, isEmpty); // no lookup per key (Nominatim's policy)
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pump();
+    await t.pump();
+    expect(asked, ['Mysore Palace']);
+    expect(active.first, isTrue);
+    await t.tap(find.text('Mysore Palace').last);
     await t.pump();
     expect(picked?.point, (12.3052, 76.6552));
+    expect(active.last, isFalse);
   });
 
-  testWidgets('no results and no internet are explained', (t) async {
+  testWidgets('no results and no internet are explained; dismiss closes them', (t) async {
     var fail = false;
     await t.pumpWidget(
       _app((q, _) async {
@@ -43,13 +54,19 @@ void main() {
       }, (_) {}),
     );
     await t.enterText(find.byType(TextField), 'zzzzzz');
-    await t.pump(const Duration(milliseconds: 1100));
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pump();
     await t.pump();
     expect(find.textContaining('No places found'), findsOneWidget);
     fail = true;
-    await t.enterText(find.byType(TextField), 'zzzzzzz');
-    await t.pump(const Duration(milliseconds: 1100));
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.byTooltip('Search'));
+    await t.pump(const Duration(seconds: 1));
     await t.pump();
     expect(find.textContaining("Couldn't search right now"), findsOneWidget);
+    expect(_key.currentState!.dismiss(), isTrue);
+    await t.pump();
+    expect(find.textContaining("Couldn't search"), findsNothing);
+    expect(_key.currentState!.dismiss(), isFalse);
   });
 }

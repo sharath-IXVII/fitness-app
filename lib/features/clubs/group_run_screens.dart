@@ -66,6 +66,8 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
 
   /// A searched place to fly to, and the map's centre (to search nearby).
   LatLngPair? _focus, _view;
+  final _search = GlobalKey<PlaceSearchBoxState>();
+  bool _searching = false;
 
   bool get _group => widget.groupRun;
 
@@ -230,181 +232,201 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
         ? 'Route ${formatKm(_meters)}'
               '${_checkpoints.isEmpty ? '' : ' · ${_checkpoints.length} checkpoint${_checkpoints.length == 1 ? '' : 's'}'}'
         : null;
-    return Scaffold(
-      appBar: AppBar(title: Text(tr(_group ? 'New group run' : 'New challenge'))),
-      body: Column(
-        children: [
-          Expanded(
-            child: Stack(
-              children: [
-                ClubMap(
-                  plan: _route,
-                  start: _start,
-                  finish: _finish,
-                  checkpoints: _checkpoints,
-                  me: _here,
-                  center: _here ?? widget.club.location,
-                  onTap: _tap,
-                  focus: _focus,
-                  onMoved: (c) => _view = c,
-                ),
-                Positioned(
-                  left: 12,
-                  right: 12,
-                  top: 12,
-                  child: GlassCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        PlaceSearchBox(
-                          near: _view ?? _here ?? widget.club.location,
-                          hint: switch (_pick) {
-                            _Pick.start => 'Search the source, e.g. Mysore Palace',
-                            _Pick.checkpoint => 'Search a checkpoint',
-                            _Pick.finish => 'Search the destination',
-                          },
-                          onPick: (place) {
-                            if (_pick == _Pick.start && _place.text.trim().isEmpty) {
-                              _place.text = place.name.length > 40 ? place.name.substring(0, 40) : place.name;
-                            }
-                            setState(() => _focus = place.point);
-                            _tap(place.point);
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        SegmentedButton<_Pick>(
-                          showSelectedIcon: false,
-                          style: const ButtonStyle(
-                            visualDensity: VisualDensity.compact,
-                            padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4)),
-                            textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                          ),
-                          segments: const [
-                            ButtonSegment(value: _Pick.start, label: Text('Source', maxLines: 1, softWrap: false)),
-                            ButtonSegment(
-                              value: _Pick.checkpoint,
-                              label: Text('Checkpoint', maxLines: 1, softWrap: false),
-                            ),
-                            ButtonSegment(
-                              value: _Pick.finish,
-                              label: Text('Destination', maxLines: 1, softWrap: false),
-                            ),
-                          ],
-                          selected: {_pick},
-                          onSelectionChanged: (v) => setState(() => _pick = v.first),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(child: Text(hint, style: text.titleSmall)),
-                            if (_routing)
-                              const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                            if (_checkpoints.isNotEmpty)
-                              IconButton(
-                                tooltip: tr('Remove last checkpoint'),
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.undo_rounded),
-                                onPressed: () {
-                                  setState(() => _checkpoints.removeLast());
-                                  _reroute();
-                                },
-                              ),
-                          ],
-                        ),
-                        if (status != null) Text(status, style: text.bodySmall),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+    return PopScope(
+      // Back closes the keyboard and the search results first.
+      canPop: !_searching,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _search.currentState?.dismiss();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text(tr(_group ? 'New group run' : 'New challenge'))),
+        body: Column(
+          children: [
+            Expanded(
+              child: Stack(
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final k in ActivityKind.values)
-                        ChoiceChip(
-                          avatar: Icon(k.icon, size: 18),
-                          label: Text(k.label),
-                          selected: _kind == k,
-                          onSelected: (_) => setState(() => _kind = k),
-                        ),
-                    ],
+                  ClubMap(
+                    plan: _route,
+                    start: _start,
+                    finish: _finish,
+                    checkpoints: _checkpoints,
+                    me: _here,
+                    center: _here ?? widget.club.location,
+                    onTap: _tap,
+                    focus: _focus,
+                    onMoved: (c) => _view = c,
                   ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _title,
-                          maxLength: 60,
-                          decoration: InputDecoration(labelText: tr('Name'), hintText: tr('Optional'), counterText: ''),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _place,
-                          maxLength: 40,
-                          decoration: InputDecoration(
-                            labelText: tr('Meeting point'),
-                            hintText: tr('Lake gate'),
-                            counterText: '',
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    top: 12,
+                    child: GlassCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          PlaceSearchBox(
+                            key: _search,
+                            onActive: (a) => setState(() => _searching = a),
+                            near: _view ?? _here ?? widget.club.location,
+                            hint: switch (_pick) {
+                              _Pick.start => 'Search the source, e.g. Mysore Palace',
+                              _Pick.checkpoint => 'Search a checkpoint',
+                              _Pick.finish => 'Search the destination',
+                            },
+                            onPick: (place) {
+                              if (_pick == _Pick.start && _place.text.trim().isEmpty) {
+                                _place.text = place.name.length > 40 ? place.name.substring(0, 40) : place.name;
+                              }
+                              setState(() => _focus = place.point);
+                              _tap(place.point);
+                            },
                           ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: _pickTime,
-                    icon: const Icon(Icons.event_rounded),
-                    label: Text(
-                      !_group && !_at.isAfter(clock.now())
-                          ? 'Starts now (tap to change)'
-                          : 'Starts ${_when.format(_at)}',
-                    ),
-                  ),
-                  if (!_group) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(tr('Open for'), style: text.bodyMedium),
-                        for (final d in const [1, 3, 7])
-                          ChoiceChip(
-                            label: Text('$d day${d == 1 ? '' : 's'}'),
-                            selected: _days == d,
-                            onSelected: (_) => setState(() => _days = d),
+                          const SizedBox(height: 8),
+                          SegmentedButton<_Pick>(
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                              padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4)),
+                              textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            ),
+                            segments: const [
+                              ButtonSegment(value: _Pick.start, label: Text('Source', maxLines: 1, softWrap: false)),
+                              ButtonSegment(
+                                value: _Pick.checkpoint,
+                                label: Text('Checkpoint', maxLines: 1, softWrap: false),
+                              ),
+                              ButtonSegment(
+                                value: _Pick.finish,
+                                label: Text('Destination', maxLines: 1, softWrap: false),
+                              ),
+                            ],
+                            selected: {_pick},
+                            onSelectionChanged: (v) => setState(() => _pick = v.first),
                           ),
-                      ],
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(child: Text(hint, style: text.titleSmall)),
+                              if (_routing)
+                                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                              if (_checkpoints.isNotEmpty)
+                                IconButton(
+                                  tooltip: tr('Remove last checkpoint'),
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.undo_rounded),
+                                  onPressed: () {
+                                    setState(() => _checkpoints.removeLast());
+                                    _reroute();
+                                  },
+                                ),
+                            ],
+                          ),
+                          if (status != null) Text(status, style: text.bodySmall),
+                        ],
+                      ),
                     ),
-                  ],
-                  if (_error != null) ...[
-                    const SizedBox(height: 6),
-                    Text(_error!, style: text.bodySmall?.copyWith(color: AppColors.danger)),
-                  ],
-                  const SizedBox(height: 8),
-                  GradientButton(
-                    label: _busy ? 'Posting…' : 'Post to ${widget.club.name}',
-                    icon: Icons.send_rounded,
-                    onPressed: _busy || _routing ? null : _post,
                   ),
                 ],
               ),
             ),
-          ),
-        ],
+            // While searching, the form steps aside so the map and the
+            // results stay above the keyboard.
+            if (!_searching)
+              Flexible(
+                child: SingleChildScrollView(
+                  child: SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              for (final k in ActivityKind.values)
+                                ChoiceChip(
+                                  avatar: Icon(k.icon, size: 18),
+                                  label: Text(k.label),
+                                  selected: _kind == k,
+                                  onSelected: (_) => setState(() => _kind = k),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _title,
+                                  maxLength: 60,
+                                  decoration: InputDecoration(
+                                    labelText: tr('Name'),
+                                    hintText: tr('Optional'),
+                                    counterText: '',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _place,
+                                  maxLength: 40,
+                                  decoration: InputDecoration(
+                                    labelText: tr('Meeting point'),
+                                    hintText: tr('Lake gate'),
+                                    counterText: '',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: _pickTime,
+                            icon: const Icon(Icons.event_rounded),
+                            label: Text(
+                              !_group && !_at.isAfter(clock.now())
+                                  ? 'Starts now (tap to change)'
+                                  : 'Starts ${_when.format(_at)}',
+                            ),
+                          ),
+                          if (!_group) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(tr('Open for'), style: text.bodyMedium),
+                                for (final d in const [1, 3, 7])
+                                  ChoiceChip(
+                                    label: Text('$d day${d == 1 ? '' : 's'}'),
+                                    selected: _days == d,
+                                    onSelected: (_) => setState(() => _days = d),
+                                  ),
+                              ],
+                            ),
+                          ],
+                          if (_error != null) ...[
+                            const SizedBox(height: 6),
+                            Text(_error!, style: text.bodySmall?.copyWith(color: AppColors.danger)),
+                          ],
+                          const SizedBox(height: 8),
+                          GradientButton(
+                            label: _busy ? 'Posting…' : 'Post to ${widget.club.name}',
+                            icon: Icons.send_rounded,
+                            onPressed: _busy || _routing ? null : _post,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

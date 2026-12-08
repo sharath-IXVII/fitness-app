@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -28,53 +27,59 @@ class PlaceSearchFailure implements Exception {
 /// Looks places up by name, nearest to [near] first. Overridden in tests.
 typedef PlaceFinder = Future<List<Place>> Function(String query, LatLngPair? near);
 
-/// Photon (komoot), the OpenStreetMap geocoder built for type-ahead search.
-Future<List<Place>> photonSearch(String query, LatLngPair? near) async {
+/// Nominatim, OpenStreetMap's own geocoder. Its usage policy allows a
+/// search when the user asks for one (not on every key), at most one a
+/// second, with an identifying User-Agent; results near [near] come first.
+Future<List<Place>> nominatimSearch(String query, LatLngPair? near) async {
   final q = query.trim();
-  if (q.length < 3) return const [];
-  final url = Uri.https('photon.komoot.io', '/api/', {
+  if (q.length < 2) return const [];
+  final url = Uri.https('nominatim.openstreetmap.org', '/search', {
     'q': q,
+    'format': 'jsonv2',
     'limit': '6',
-    'lang': 'en',
-    if (near != null) 'lat': near.$1.toStringAsFixed(4),
-    if (near != null) 'lon': near.$2.toStringAsFixed(4),
+    'addressdetails': '1',
+    'accept-language': 'en',
+    if (near != null)
+      'viewbox': [
+        near.$2 - 0.6,
+        near.$1 + 0.6,
+        near.$2 + 0.6,
+        near.$1 - 0.6,
+      ].map((v) => v.toStringAsFixed(4)).join(','),
   });
   final http.Response res;
   try {
     res = await http
-        .get(url, headers: {'User-Agent': 'FittArc (com.GetYr_io.FittArc)'})
-        .timeout(const Duration(seconds: 8));
+        .get(url, headers: {'User-Agent': 'FittArc/1.0 (com.GetYr_io.FittArc; https://fittarc.in)'})
+        .timeout(const Duration(seconds: 10));
   } catch (_) {
     throw const PlaceSearchFailure();
   }
   if (res.statusCode != 200) throw const PlaceSearchFailure();
   try {
-    final features = (jsonDecode(res.body) as Map<String, dynamic>)['features'] as List<dynamic>;
-    return [for (final f in features.cast<Map<String, dynamic>>()) ?_place(f)];
+    return [for (final j in (jsonDecode(res.body) as List<dynamic>).cast<Map<String, dynamic>>()) ?_nominatim(j)];
   } catch (_) {
     throw const PlaceSearchFailure();
   }
 }
 
-Place? _place(Map<String, dynamic> f) {
-  final c = (f['geometry'] as Map<String, dynamic>?)?['coordinates'] as List<dynamic>?;
-  final p = f['properties'] as Map<String, dynamic>? ?? const {};
-  if (c == null || c.length < 2) return null;
-  final name = (p['name'] ?? p['street'] ?? p['city']) as String?;
-  if (name == null) return null;
-  final detail = [
-    for (final k in const ['street', 'district', 'city', 'state', 'country'])
-      if (p[k] is String && p[k] != name) p[k] as String,
-  ].take(3).join(', ');
-  return Place(name, detail, ((c[1] as num).toDouble(), (c[0] as num).toDouble()));
+Place? _nominatim(Map<String, dynamic> j) {
+  final lat = double.tryParse('${j['lat']}'), lon = double.tryParse('${j['lon']}');
+  if (lat == null || lon == null) return null;
+  final display = j['display_name'] as String? ?? '';
+  final name = (j['name'] as String?)?.trim();
+  final parts = display.split(', ');
+  final title = name == null || name.isEmpty ? parts.first : name;
+  final detail = parts.where((p) => p != title && !RegExp(r'^\d+$').hasMatch(p)).take(3).join(', ');
+  return Place(title, detail, (lat, lon));
 }
 
-final placeFinderProvider = Provider<PlaceFinder>((ref) => photonSearch);
+final placeFinderProvider = Provider<PlaceFinder>((ref) => nominatimSearch);
 
-/// A search box with suggestions as you type. Waits for a pause in typing
-/// and sends at most one lookup a second; slow or stale answers are dropped.
+/// A search box: type a place and press Search (or Enter) to see matches.
+/// At most one lookup a second; slow or stale answers are dropped.
 class PlaceSearchBox extends ConsumerStatefulWidget {
-  const PlaceSearchBox({super.key, required this.onPick, this.near, this.hint = 'Search a place'});
+  const PlaceSearchBox({super.key, required this.onPick, this.near, this.hint = 'Search a place', this.onActive});
 
   final void Function(Place place) onPick;
 
@@ -82,79 +87,98 @@ class PlaceSearchBox extends ConsumerStatefulWidget {
   final LatLngPair? near;
   final String hint;
 
+  /// Told when the box starts or stops being in use (typing or showing
+  /// results), so the screen can make room above the keyboard.
+  final void Function(bool active)? onActive;
+
   @override
-  ConsumerState<PlaceSearchBox> createState() => _PlaceSearchBoxState();
+  ConsumerState<PlaceSearchBox> createState() => PlaceSearchBoxState();
 }
 
-class _PlaceSearchBoxState extends ConsumerState<PlaceSearchBox> {
+class PlaceSearchBoxState extends ConsumerState<PlaceSearchBox> {
   final _text = TextEditingController();
   final _focus = FocusNode();
-  Timer? _debounce;
   DateTime _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
   int _query = 0;
   List<Place> _results = const [];
   bool _loading = false;
   String? _note;
+  bool _wasActive = false;
+
+  bool get active => _focus.hasFocus || _results.isNotEmpty || _note != null || _loading;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_report);
+  }
 
   @override
   void dispose() {
-    _debounce?.cancel();
-    _text.dispose();
     _focus.dispose();
+    _text.dispose();
     super.dispose();
   }
 
-  void _changed(String q) {
-    _debounce?.cancel();
-    if (q.trim().length < 3) {
-      setState(() {
-        _results = const [];
-        _note = null;
-        _loading = false;
-      });
-      return;
+  void _report() {
+    if (!mounted) return;
+    setState(() {});
+    final a = active;
+    if (a != _wasActive) {
+      _wasActive = a;
+      widget.onActive?.call(a);
     }
-    // A pause in typing, and never more than one lookup a second.
-    final wait = const Duration(milliseconds: 1000) - DateTime.now().difference(_lastSent);
-    final delay = wait > const Duration(milliseconds: 450) ? wait : const Duration(milliseconds: 450);
-    _debounce = Timer(delay, () => _search(q));
   }
 
-  Future<void> _search(String q) async {
+  /// Closes the keyboard and the results. Returns false when there was
+  /// nothing to close (so Back can leave the screen).
+  bool dismiss() {
+    if (!active) return false;
+    _query++;
+    _focus.unfocus();
+    _results = const [];
+    _note = null;
+    _loading = false;
+    _report();
+    return true;
+  }
+
+  Future<void> _search() async {
+    final q = _text.text.trim();
+    if (q.length < 2) return;
+    final wait = const Duration(seconds: 1) - DateTime.now().difference(_lastSent);
+    if (wait > Duration.zero) await Future<void>.delayed(wait);
+    if (!mounted) return;
     final run = ++_query;
     _lastSent = DateTime.now();
-    setState(() {
-      _loading = true;
-      _note = null;
-    });
+    _loading = true;
+    _note = null;
+    _report();
     try {
-      final r = await ref.read(placeFinderProvider)(q, widget.near).timeout(const Duration(seconds: 10));
+      final r = await ref.read(placeFinderProvider)(q, widget.near).timeout(const Duration(seconds: 12));
       if (!mounted || run != _query) return;
-      setState(() {
-        _results = r;
-        _note = r.isEmpty ? 'No places found. Try another name, or tap the map.' : null;
-      });
+      _results = r;
+      _note = r.isEmpty ? 'No places found. Try another name, or tap the map.' : null;
     } catch (_) {
       if (!mounted || run != _query) return;
-      setState(() {
-        _results = const [];
-        _note = "Couldn't search right now. Check your internet, or tap the map instead.";
-      });
+      _results = const [];
+      _note = "Couldn't search right now. Check your internet, or tap the map instead.";
     } finally {
-      if (mounted && run == _query) setState(() => _loading = false);
+      if (mounted && run == _query) {
+        _loading = false;
+        _report();
+      }
     }
   }
 
   void _pick(Place p) {
-    _debounce?.cancel();
     _query++;
     _focus.unfocus();
-    setState(() {
-      _text.text = p.name;
-      _results = const [];
-      _note = null;
-      _loading = false;
-    });
+    _text.text = p.name;
+    _results = const [];
+    _note = null;
+    _loading = false;
+    _report();
     widget.onPick(p);
   }
 
@@ -168,30 +192,22 @@ class _PlaceSearchBoxState extends ConsumerState<PlaceSearchBox> {
         TextField(
           controller: _text,
           focusNode: _focus,
-          onChanged: _changed,
           textInputAction: TextInputAction.search,
-          onSubmitted: (q) {
-            _debounce?.cancel();
-            if (q.trim().length >= 3) _search(q);
-          },
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _search(),
           decoration: InputDecoration(
             isDense: true,
             hintText: tr(widget.hint),
-            prefixIcon: const Icon(Icons.search_rounded),
+            prefixIcon: const Icon(Icons.place_outlined),
             suffixIcon: _loading
                 ? const Padding(
                     padding: EdgeInsets.all(12),
                     child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
                   )
-                : _text.text.isEmpty
-                ? null
                 : IconButton(
-                    tooltip: tr('Clear'),
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () {
-                      _text.clear();
-                      _changed('');
-                    },
+                    tooltip: tr('Search'),
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: _text.text.trim().length < 2 ? null : _search,
                   ),
           ),
         ),
@@ -202,7 +218,7 @@ class _PlaceSearchBoxState extends ConsumerState<PlaceSearchBox> {
           ),
         if (_results.isNotEmpty)
           ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 240),
+            constraints: const BoxConstraints(maxHeight: 220),
             child: Material(
               color: AppColors.surface,
               borderRadius: BorderRadius.circular(12),

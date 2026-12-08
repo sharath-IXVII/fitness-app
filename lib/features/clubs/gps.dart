@@ -34,6 +34,22 @@ class Gps {
     }
   }
 
+  /// Whether Location (GPS) is switched on in the phone's settings.
+  Future<bool> locationOn() async {
+    try {
+      return await Geolocator.isLocationServiceEnabled();
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Opens the phone's Location settings so the user can switch it on.
+  Future<void> openLocationSettings() async {
+    try {
+      await Geolocator.openLocationSettings();
+    } catch (_) {}
+  }
+
   Future<GpsFix?> current() async {
     try {
       final p = await Geolocator.getCurrentPosition(

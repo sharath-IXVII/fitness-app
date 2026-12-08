@@ -3,6 +3,7 @@ import 'package:fitalarm/features/clubs/clubs_backend.dart';
 import 'package:fitalarm/features/clubs/clubs_providers.dart' show clubReminderItems;
 import 'package:fitalarm/features/clubs/domain/club.dart';
 import 'package:fitalarm/features/clubs/domain/club_challenge.dart';
+import 'package:fitalarm/features/clubs/domain/run_report.dart';
 import 'package:fitalarm/features/clubs/group_run_screens.dart' show nextMorning;
 import 'package:fitalarm/features/clubs/widgets/club_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,4 +104,83 @@ void main() {
     expect(t.last, r.last);
     expect(pathLength(t), closeTo(pathLength(r), 1));
   });
+
+  test('checkpoints: posted with the challenge, card in the chat', () async {
+    final b = ClubsBackend(FakeFirebaseFirestore());
+    final club = await b.create(uid: 'asha', myName: 'Asha', name: 'Lake Runners', about: '', kind: ClubKind.running);
+    final id = await b.createChallenge(
+      club.id,
+      uid: 'asha',
+      title: 'Lake loop',
+      kind: ActivityKind.run,
+      distanceM: 3000,
+      startsAt: DateTime(2026, 12, 8, 6),
+      endsAt: DateTime(2026, 12, 11, 6),
+      start: (12.97, 77.59),
+      finish: (12.99, 77.6),
+      checkpoints: const [(12.975, 77.595), (12.985, 77.598)],
+    );
+    await b.postChallengeCard(club.id, uid: 'asha', myName: 'Asha', id: id, text: 'New challenge: Lake loop');
+    final c = (await b.challenges(club.id).first).single;
+    expect(c.checkpoints, [(12.975, 77.595), (12.985, 77.598)]);
+    final msg = (await b.messages(club.id).first).single;
+    expect(msg.challengeId, id);
+    expect(
+      () => b.createChallenge(
+        club.id,
+        uid: 'asha',
+        title: 'Too many',
+        kind: ActivityKind.run,
+        distanceM: 3000,
+        startsAt: DateTime(2026, 12, 8, 6),
+        endsAt: DateTime(2026, 12, 9, 6),
+        checkpoints: [for (var i = 0; i < 11; i++) (12.97 + i * 0.001, 77.59)],
+      ),
+      throwsA(anything),
+    );
+  });
+
+  test('a checkpoint is passed within 30 m, only with a good signal', () {
+    const cp1 = (12.9700, 77.5900), cp2 = (12.9800, 77.5900);
+    final t = CheckpointTracker(const [cp1, cp2]);
+    expect(t.add((12.9710, 77.5900), 1000), isNull); // ~111 m away
+    expect(t.add((12.97025, 77.5900), 2000, accuracy: 40), isNull); // poor signal
+    expect(t.add((12.97025, 77.5900), 3000, accuracy: 8), 0); // ~28 m
+    expect(t.add((12.97025, 77.5900), 4000), isNull); // already passed
+    expect(t.next, 1);
+    expect(t.add((12.9800, 77.5901), 9000), 1);
+    expect(t.all, isTrue);
+    expect(t.passedMs, [3000, 9000]);
+  });
+
+  test('checkpoint splits for the report', () {
+    expect(checkpointSplitLabels(const [252000, null, 570000]), ['CP1 4:12 (+4:12)', 'CP2 missed', 'CP3 9:30 (+5:18)']);
+    final r = RunReport(
+      id: 'x',
+      title: 'Lake loop',
+      clubName: 'Lake Runners',
+      kind: ActivityKind.run,
+      distanceM: 3000,
+      timeMs: 900000,
+      splitsMs: const [300000],
+      route: const [],
+      finishedAt: DateTime(2026, 12, 8, 7),
+      checkpointMs: const [252000, null],
+    );
+    expect(RunReport.fromJson(r.toJson())!.checkpointMs, [252000, null]);
+  });
+
+  test('route goes start → checkpoints → destination, leg by leg', () async {
+    final legs = <(LatLngPairT, LatLngPairT)>[];
+    Future<List<LatLngPairT>> find(LatLngPairT a, LatLngPairT b) async {
+      legs.add((a, b));
+      return [a, ((a.$1 + b.$1) / 2, (a.$2 + b.$2) / 2), b];
+    }
+
+    final r = await routeThrough(find, const [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]);
+    expect(legs, [((0.0, 0.0), (1.0, 0.0)), ((1.0, 0.0), (1.0, 1.0))]);
+    expect(r, [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.5), (1.0, 1.0)]);
+  });
 }
+
+typedef LatLngPairT = (double, double);

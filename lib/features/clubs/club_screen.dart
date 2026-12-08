@@ -13,6 +13,7 @@ import '../friends/friends_backend.dart' show FriendsFailure;
 import '../friends/friends_providers.dart';
 import 'challenge_screens.dart';
 import 'clubs_providers.dart';
+import 'group_run_screens.dart' show ChallengeChatCard;
 import 'domain/club.dart';
 import 'join_club_screen.dart';
 
@@ -470,6 +471,15 @@ class _ClubScreenState extends ConsumerState<ClubScreen> {
                   itemCount: messages.length,
                   itemBuilder: (_, i) {
                     final m = messages[messages.length - 1 - i];
+                    if (m.challengeId case final id?) {
+                      return GestureDetector(
+                        onLongPress: () => _messageActions(c, m, me),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: ChallengeChatCard(clubId: c.id, challengeId: id, fallback: m.text),
+                        ),
+                      );
+                    }
                     return _Bubble(message: m, mine: m.uid == me, onLongPress: () => _messageActions(c, m, me));
                   },
                 ),

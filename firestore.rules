@@ -275,7 +275,9 @@ service cloud.firestore {
         allow read: if isMember(club);
         allow create: if isMember(club)
           && (clubDoc(club).get('adminsOnlyChat', false) != true || adminOf(club))
-          && data().keys().hasOnly(['uid', 'name', 'text', 'at', 'expireAt'])
+          && data().keys().hasOnly(['uid', 'name', 'text', 'at', 'expireAt', 'challengeId'])
+          && (data().get('challengeId', null) == null
+              || (adminOf(club) && data().challengeId is string && data().challengeId.size() <= 40))
           && data().uid == me()
           && shortText(data().name, 40)
           && shortText(data().text, 500) && noLink(data().text)
@@ -291,7 +293,8 @@ service cloud.firestore {
         allow read: if isMember(club);
         allow create: if adminOf(club)
           && data().keys().hasOnly(['title', 'kind', 'distanceM', 'startsAt', 'endsAt', 'start', 'finish', 'plan', 'startName',
-                                    'groupRun', 'createdBy', 'createdAt'])
+                                    'groupRun', 'checkpoints', 'createdBy', 'createdAt'])
+          && (data().get('checkpoints', null) == null || (data().checkpoints is list && data().checkpoints.size() <= 10))
           && (data().get('groupRun', false) is bool)
           && data().createdBy == me()
           && data().title is string && data().title.size() >= 3 && data().title.size() <= 60 && noLink(data().title)

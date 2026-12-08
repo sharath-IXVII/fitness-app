@@ -39,7 +39,17 @@ class ClubChallenge {
     this.plan = const [],
     this.startName = '',
     this.groupRun = false,
+    this.checkpoints = const [],
   });
+
+  /// Points the route must pass between the start and the finish, in order.
+  final List<(double, double)> checkpoints;
+
+  /// At most this many checkpoints.
+  static const maxCheckpoints = 10;
+
+  /// A checkpoint counts as passed within this many metres of it.
+  static const checkpointRadiusM = 30.0;
 
   /// A group run: the admin picks start, finish and a start time on the map;
   /// members say whether they're coming and get a "start running now"
@@ -132,6 +142,44 @@ String motivation(double doneM, int targetM, int step) {
     "Almost there! {l} left. Give it everything!",
   ][step % 2].replaceAll('{d}', done).replaceAll('{l}', left);
 }
+
+/// Marks checkpoints as passed when the runner comes within
+/// [ClubChallenge.checkpointRadiusM] of them, and keeps the time of each.
+class CheckpointTracker {
+  CheckpointTracker(this.points) : passedMs = List<int?>.filled(points.length, null);
+
+  final List<(double, double)> points;
+
+  /// Time from the start (ms) when each checkpoint was passed, or null.
+  final List<int?> passedMs;
+
+  int get passed => passedMs.where((v) => v != null).length;
+  bool get all => passed == points.length;
+
+  /// The first checkpoint not passed yet, or null.
+  int? get next {
+    final i = passedMs.indexOf(null);
+    return i < 0 ? null : i;
+  }
+
+  /// Adds a reading [ms] after the start; returns the checkpoint it passes,
+  /// if any. Readings worse than [maxAccuracy] metres are ignored, so a GPS
+  /// glitch can't tick a checkpoint off.
+  int? add((double, double) p, int ms, {double accuracy = 0, double maxAccuracy = 25}) {
+    if (accuracy > maxAccuracy) return null;
+    for (var i = 0; i < points.length; i++) {
+      if (passedMs[i] == null && distanceBetween(p, points[i]) <= ClubChallenge.checkpointRadiusM) {
+        passedMs[i] = ms;
+        return i;
+      }
+    }
+    return null;
+  }
+}
+
+/// Texts for the challenge card in the club chat.
+const acceptLabel = 'Accept the challenge 💪';
+const lazyLabel = "Nah, I'll stay lazy 😴";
 
 /// One member's best finish.
 class ChallengeResult {
@@ -394,6 +442,10 @@ ClubChallenge? challengeFromJson(String club, String id, Map<String, dynamic> j)
           : null,
       startName: j['startName'] as String? ?? '',
       groupRun: j['groupRun'] == true,
+      checkpoints: [
+        for (final g in (j['checkpoints'] as List<dynamic>? ?? const []))
+          if (g is GeoPoint) (g.latitude, g.longitude),
+      ],
     );
   } catch (_) {
     return null;

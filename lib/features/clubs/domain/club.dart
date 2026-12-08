@@ -83,7 +83,17 @@ class Club {
 
 /// One chat message. Messages disappear 24 hours after they are sent.
 class ClubMessage {
-  const ClubMessage({required this.id, required this.uid, required this.name, required this.text, required this.at});
+  const ClubMessage({
+    required this.id,
+    required this.uid,
+    required this.name,
+    required this.text,
+    required this.at,
+    this.challengeId,
+  });
+
+  /// Set when this message is the card of a new club challenge.
+  final String? challengeId;
 
   static const lifetime = Duration(hours: 24);
 

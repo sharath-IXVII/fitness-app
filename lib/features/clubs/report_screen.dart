@@ -348,6 +348,28 @@ class RunReportCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (r.checkpointMs.isNotEmpty) ...[
+                  Text(tr('Checkpoint splits'), style: body(11, muted, FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final (i, label) in checkpointSplitLabels(r.checkpointMs).indexed)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: r.checkpointMs[i] == null
+                                ? muted.withValues(alpha: 0.12)
+                                : accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(label, style: body(9.5, null, FontWeight.w600)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (laps.isNotEmpty) ...[
                   Text(tr('Splits per km'), style: body(11, muted, FontWeight.w600)),
                   const SizedBox(height: 4),

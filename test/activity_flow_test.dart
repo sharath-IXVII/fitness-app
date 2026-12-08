@@ -24,6 +24,9 @@ class _FakeGps extends Gps {
   const _FakeGps();
 
   @override
+  Future<bool> locationOn() async => true;
+
+  @override
   Future<String?> ensure() async => null;
 
   @override

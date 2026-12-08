@@ -60,7 +60,13 @@ class ClubChallengesTab extends ConsumerWidget {
           const SizedBox(height: 8),
           OutlinedButton.icon(
             icon: const Icon(Icons.flag_rounded),
-            label: Text(tr('New challenge')),
+            label: Text(tr('New challenge on the map')),
+            onPressed: () =>
+                Navigator.of(context)
+                    .push(MaterialPageRoute<bool>(builder: (_) => NewGroupRunScreen(club: club, groupRun: false))),
+          ),
+          TextButton(
+            child: Text(tr('Quick challenge (distance only)')),
             onPressed: () => showModalBottomSheet<void>(
               context: context,
               isScrollControlled: true,
@@ -447,18 +453,26 @@ class ClubChallengeScreen extends ConsumerWidget {
                 height: 230,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(20),
-                  child: ClubMap(plan: c.plan, start: c.start, finish: c.finish),
+                  child: ClubMap(plan: c.plan, start: c.start, finish: c.finish, checkpoints: c.checkpoints),
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 c.plan.length > 1
-                    ? 'The club route: green is the start, red the finish.'
+                    ? 'The club route: green is the start, '
+                          '${c.checkpoints.isEmpty ? '' : 'numbers are the checkpoints (pass each in order), '}red the finish.'
                     : 'Green is the start${c.finish == null ? '' : ', red the finish'}.',
                 style: text.bodySmall,
               ),
             ],
             if (c.groupRun) ...[const SizedBox(height: 14), GroupRunRsvpCard(challenge: c, admin: admin)],
+            if (!c.groupRun) ...[
+              const SizedBox(height: 14),
+              GlassCard(
+                padding: const EdgeInsets.all(16),
+                child: AcceptChallengeButtons(challenge: c, showRoute: false),
+              ),
+            ],
             const SizedBox(height: 14),
             _StartButton(challenge: c),
             if (ref.watch(runReportProvider(c.id)) case final r?)
@@ -636,16 +650,39 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
   int _xp = 0;
   int? _rank, _of;
 
+  /// Location is switched off: Start stays off until it's on.
+  bool _locationOff = false;
+  late CheckpointTracker _cps = CheckpointTracker(widget.challenge.checkpoints);
+  late final AppLifecycleListener _life = AppLifecycleListener(onResume: _onResume);
+
   ClubChallenge get c => widget.challenge;
 
   @override
   void initState() {
     super.initState();
+    _life;
     _check();
+  }
+
+  /// Back from the phone's settings: check whether Location is on now.
+  Future<void> _onResume() async {
+    if (!mounted) return;
+    if (_phase == _RunPhase.ready && (_locationOff || _problem != null)) {
+      _check();
+    } else if (_phase == _RunPhase.running && _locationOff && await ref.read(gpsProvider).locationOn()) {
+      setState(() {
+        _locationOff = false;
+        _problem = null;
+      });
+      _sub?.cancel();
+      _sub = null;
+      _listen();
+    }
   }
 
   @override
   void dispose() {
+    _life.dispose();
     _sub?.cancel();
     _tick?.cancel();
     super.dispose();
@@ -658,7 +695,10 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
     });
     final gps = ref.read(gpsProvider);
     final now = clock.now();
-    var problem = now.isBefore(c.startsAt)
+    _locationOff = c.openAt(now) && !await gps.locationOn();
+    var problem = _locationOff
+        ? 'Location (GPS) is off. Turn it on to start: the challenge is measured with GPS.'
+        : now.isBefore(c.startsAt)
         ? 'This challenge starts at ${_day.format(c.startsAt)}.'
         : !c.openAt(now)
         ? 'This challenge has ended.'
@@ -691,8 +731,15 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
         .track()
         .listen(
           _onFix,
-          onError: (_) {
-            if (mounted) setState(() => _problem = 'Lost the GPS signal. Keep going; it will pick up again.');
+          onError: (_) async {
+            final off = !await ref.read(gpsProvider).locationOn();
+            if (!mounted) return;
+            setState(() {
+              _locationOff = off;
+              _problem = off
+                  ? 'Location was turned off. Turn it back on so your run keeps counting.'
+                  : 'Lost the GPS signal. Keep going; it will pick up again.';
+            });
           },
         );
   }
@@ -710,6 +757,14 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
     _firstFixOffset ??= clock.now().difference(_startedAt!).inMilliseconds;
     _accuracy = f.accuracy;
     _tracker.add(f, target: c.distanceM);
+    if (_cps.add(f.point, f.at.difference(_startedAt!).inMilliseconds, accuracy: f.accuracy) case final i?) {
+      HapticFeedback.mediumImpact();
+      final left = _cps.points.length - _cps.passed;
+      _cheer =
+          'Checkpoint ${i + 1} done! '
+          '${left == 0 ? 'All checkpoints passed, now the finish!' : '$left more to go.'}';
+      ref.read(voiceCoachProvider).say(_cheer!);
+    }
     _toFinish = c.finish == null ? null : distanceBetween(f.point, c.finish!);
     _offRoute = c.plan.length > 1 && distanceToRoute(f.point, c.plan) > _offRouteM;
     if (_tracker.meters >= _nextCue && _tracker.meters < c.distanceM) {
@@ -731,6 +786,7 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
   void _go() {
     HapticFeedback.heavyImpact();
     _tracker = RouteTracker(c.kind);
+    _cps = CheckpointTracker(c.checkpoints);
     _startedAt = clock.now();
     _firstFixOffset = null;
     _elapsed = 0;
@@ -799,6 +855,7 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
             rank: _rank,
             of: _of,
             xp: _xp,
+            checkpointMs: List.of(_cps.passedMs),
           ),
         );
     if (mounted) setState(() => _phase = _RunPhase.done);
@@ -845,6 +902,11 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
                     start: c.start,
                     finish: c.finish,
                     route: [for (final p in _tracker.route) p.point],
+                    checkpoints: c.checkpoints,
+                    passed: {
+                      for (final (i, v) in _cps.passedMs.indexed)
+                        if (v != null) i,
+                    },
                     me: _here,
                     follow: _phase == _RunPhase.running,
                   ),
@@ -871,8 +933,20 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
                         _Stat(label: tr('To go'), value: formatKm(math.max(0, c.distanceM - _tracker.meters).round())),
                         _Stat(label: tr('Time'), value: formatDuration(_elapsed)),
                         _Stat(label: tr('Pace'), value: formatPace(_elapsed, _tracker.meters).replaceAll(' /km', '')),
+                        _Stat(
+                          label: tr('km/h'),
+                          value: _phase == _RunPhase.running ? (_tracker.speed * 3.6).toStringAsFixed(1) : '–',
+                        ),
                       ],
                     ),
+                    if (c.checkpoints.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Checkpoints ${_cps.passed}/${c.checkpoints.length}'
+                        '${_cps.next != null && _here != null && _phase == _RunPhase.running ? ' · next in ${formatKm(distanceBetween(_here!, c.checkpoints[_cps.next!]).round())}' : ''}',
+                        style: text.titleSmall?.copyWith(color: AppColors.primary),
+                      ),
+                    ],
                     if (_phase == _RunPhase.running && _cheer != null)
                       Container(
                         margin: const EdgeInsets.only(top: 12),
@@ -932,8 +1006,30 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
                                   onPressed: (_accuracy ?? 99) <= _goodEnough ? _go : null,
                                 ),
                               ]
-                            : [GradientButton(label: tr('Try again'), icon: Icons.refresh_rounded, onPressed: _check)],
+                            : [
+                                if (_locationOff)
+                                  GradientButton(
+                                    label: tr('Turn on location'),
+                                    icon: Icons.location_on_rounded,
+                                    onPressed: () => ref.read(gpsProvider).openLocationSettings(),
+                                  ),
+                                if (_locationOff) const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  label: Text(tr('Try again')),
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  onPressed: _check,
+                                ),
+                              ],
                       _RunPhase.running => [
+                        if (_locationOff)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: GradientButton(
+                              label: tr('Turn on location'),
+                              icon: Icons.location_on_rounded,
+                              onPressed: () => ref.read(gpsProvider).openLocationSettings(),
+                            ),
+                          ),
                         if (_offRoute)
                           Container(
                             margin: const EdgeInsets.only(bottom: 10),

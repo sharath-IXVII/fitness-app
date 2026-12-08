@@ -31,7 +31,15 @@ class ClubMap extends StatefulWidget {
     this.onTap,
     this.center,
     this.interactive = true,
+    this.checkpoints = const [],
+    this.passed = const {},
   });
+
+  /// Numbered checkpoints between the start and the finish.
+  final List<LatLngPair> checkpoints;
+
+  /// Indexes of the checkpoints already passed (shown with a tick).
+  final Set<int> passed;
 
   final List<LatLngPair> plan;
   final List<LatLngPair> route;
@@ -53,7 +61,14 @@ class _ClubMapState extends State<ClubMap> {
   final _controller = MapController();
   bool _ready = false;
 
-  List<LatLngPair> get _all => [...widget.plan, ...widget.route, ?widget.start, ?widget.finish, ?widget.me];
+  List<LatLngPair> get _all => [
+    ...widget.plan,
+    ...widget.route,
+    ...widget.checkpoints,
+    ?widget.start,
+    ?widget.finish,
+    ?widget.me,
+  ];
 
   CameraFit? get _fit {
     final pts = _all;
@@ -135,6 +150,13 @@ class _ClubMapState extends State<ClubMap> {
                 height: 30,
                 child: const _Pin(Color(0xFFC0392B), Icons.sports_score_rounded),
               ),
+            for (final (i, cp) in widget.checkpoints.indexed)
+              Marker(
+                point: _ll(cp),
+                width: 28,
+                height: 28,
+                child: _Checkpoint(i + 1, passed: widget.passed.contains(i)),
+              ),
             if (widget.me case final m?)
               Marker(
                 point: _ll(m),
@@ -207,6 +229,39 @@ class _Pin extends StatelessWidget {
     ),
     child: Icon(icon, color: Colors.white, size: 16),
   );
+}
+
+/// A numbered checkpoint pin; a tick once it's passed.
+class _Checkpoint extends StatelessWidget {
+  const _Checkpoint(this.n, {required this.passed});
+
+  final int n;
+  final bool passed;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: passed ? const Color(0xFF2E8B57) : AppColors.amber,
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white, width: 2),
+      boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black26)],
+    ),
+    child: passed
+        ? const Icon(Icons.check_rounded, color: Colors.white, size: 16)
+        : Text(
+            '$n',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13),
+          ),
+  );
+}
+
+/// A route along roads through every point of [stops] in order (start,
+/// checkpoints, finish), one leg at a time.
+Future<List<LatLngPair>> routeThrough(RouteFinder find, List<LatLngPair> stops) async {
+  if (stops.length < 2) return stops;
+  final legs = await Future.wait([for (var i = 1; i < stops.length; i++) find(stops[i - 1], stops[i])]);
+  return [for (final (i, leg) in legs.indexed) ...(i == 0 ? leg : leg.skip(1))];
 }
 
 /// Finds a walking/running route along roads and paths between two points.

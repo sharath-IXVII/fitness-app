@@ -212,6 +212,7 @@ class ClubsBackend {
                   name: d.data()['name'] as String? ?? 'Member',
                   text: d.data()['text'] as String? ?? '',
                   at: at.toDate(),
+                  challengeId: d.data()['challengeId'] as String?,
                 ),
           ],
         );
@@ -278,7 +279,8 @@ class ClubsBackend {
           .map((s) => [for (final d in s.docs) ?challengeFromJson(club, d.id, d.data())]);
 
   /// Only the club admin (who started the club) can do this; the rules check it.
-  Future<void> createChallenge(
+  /// Creates the challenge and returns its id.
+  Future<String> createChallenge(
     String club, {
     required String uid,
     required String title,
@@ -291,14 +293,18 @@ class ClubsBackend {
     List<(double, double)> plan = const [],
     String startName = '',
     bool groupRun = false,
+    List<(double, double)> checkpoints = const [],
   }) async {
+    if (checkpoints.length > ClubChallenge.maxCheckpoints) {
+      throw const FriendsFailure('Use at most ${ClubChallenge.maxCheckpoints} checkpoints.');
+    }
     if (plan.length > 200) throw const FriendsFailure('That route has too many points. Use fewer taps.');
     final t = title.trim();
     if (t.length < 3 || t.length > 60) throw const FriendsFailure('Give the challenge a name of 3 to 60 letters.');
     if (containsLink(t) || containsLink(startName)) throw const FriendsFailure('Links are not allowed in clubs.');
     if (distanceM < 500 || distanceM > 100000) throw const FriendsFailure('Pick a distance from 0.5 to 100 km.');
     if (!endsAt.isAfter(startsAt)) throw const FriendsFailure('The end must be after the start.');
-    await _challenges(club).add({
+    final doc = await _challenges(club).add({
       'title': t,
       'kind': kind.name,
       'distanceM': distanceM,
@@ -309,8 +315,29 @@ class ClubsBackend {
       if (plan.isNotEmpty) 'plan': [for (final (a, b) in plan) GeoPoint(a, b)],
       'startName': startName.trim(),
       if (groupRun) 'groupRun': true,
+      if (checkpoints.isNotEmpty) 'checkpoints': [for (final (a, b) in checkpoints) GeoPoint(a, b)],
       'createdBy': uid,
       'createdAt': FieldValue.serverTimestamp(),
+    });
+    return doc.id;
+  }
+
+  /// Posts the card of challenge [id] to the club chat, with the buttons to
+  /// accept it or pass.
+  Future<void> postChallengeCard(
+    String club, {
+    required String uid,
+    required String myName,
+    required String id,
+    required String text,
+  }) async {
+    await _messages(club).add({
+      'uid': uid,
+      'name': myName,
+      'text': text.trim(),
+      'challengeId': id,
+      'at': FieldValue.serverTimestamp(),
+      'expireAt': Timestamp.fromDate(clock.now().add(ClubMessage.lifetime)),
     });
   }
 

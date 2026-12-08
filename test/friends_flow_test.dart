@@ -193,7 +193,7 @@ void main() {
 
     await t.tap(find.text('Challenges'));
     await _wait(t);
-    await t.tap(find.text('New challenge'));
+    await t.tap(find.text('Quick challenge (distance only)'));
     await _wait(t);
     // 1 km: drag the distance slider all the way down, then one step up.
     await t.drag(find.byType(Slider), const Offset(-600, 0));
@@ -297,6 +297,9 @@ void main() {
 /// A jog north at about 10 km/h, one reading every 10 seconds.
 class _FakeGps extends Gps {
   const _FakeGps();
+
+  @override
+  Future<bool> locationOn() async => true;
 
   @override
   Future<String?> ensure() async => null;

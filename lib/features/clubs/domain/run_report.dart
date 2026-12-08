@@ -16,7 +16,11 @@ class RunReport {
     this.rank,
     this.of,
     this.xp = 0,
+    this.checkpointMs = const [],
   });
+
+  /// Time from the start (ms) at each checkpoint; null where it was missed.
+  final List<int?> checkpointMs;
 
   static const keepFor = Duration(hours: 5);
 
@@ -64,6 +68,7 @@ class RunReport {
     if (rank != null) 'rank': rank,
     if (of != null) 'of': of,
     'xp': xp,
+    if (checkpointMs.isNotEmpty) 'cp': checkpointMs,
   };
 
   static RunReport? fromJson(Map<String, dynamic> j) {
@@ -84,6 +89,7 @@ class RunReport {
         rank: (j['rank'] as num?)?.toInt(),
         of: (j['of'] as num?)?.toInt(),
         xp: (j['xp'] as num?)?.toInt() ?? 0,
+        checkpointMs: [for (final v in j['cp'] as List<dynamic>? ?? const []) (v as num?)?.toInt()],
       );
     } catch (_) {
       return null;
@@ -96,4 +102,20 @@ List<(double, double)> simplifyRoute(List<GpsFix> route, {int max = 300}) {
   if (route.length <= max) return [for (final f in route) f.point];
   final step = route.length / max;
   return [for (var i = 0.0; i < route.length - 1; i += step) route[i.floor()].point, route.last.point];
+}
+
+/// "CP1 4:12 (+4:12)", "CP2 9:30 (+5:18)", "CP3 missed": time from the start
+/// at each checkpoint and the time since the one before.
+List<String> checkpointSplitLabels(List<int?> ms) {
+  final out = <String>[];
+  var last = 0;
+  for (final (i, v) in ms.indexed) {
+    if (v == null) {
+      out.add('CP${i + 1} missed');
+    } else {
+      out.add('CP${i + 1} ${formatDuration(v)} (+${formatDuration(v - last)})');
+      last = v;
+    }
+  }
+  return out;
 }

@@ -3,7 +3,10 @@ import '../../core/i18n/i18n.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+
+import '../../core/router.dart' show Routes;
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/glass_card.dart';
@@ -25,13 +28,20 @@ DateTime nextMorning(DateTime now, {int hour = 6}) {
   return today.isAfter(now.add(const Duration(minutes: 30))) ? today : today.add(const Duration(days: 1));
 }
 
-/// A club admin plans a group run: taps the start and the finish on the map,
-/// the route along roads and paths is drawn, then picks the date and time
-/// and posts it to the club.
+enum _Pick { start, checkpoint, finish }
+
+/// A club admin plans a challenge or a group run on the map: taps the
+/// source, any checkpoints and the destination; the route along roads
+/// through them is drawn. Then the date and time, and it's posted to the
+/// club with a card in the chat.
 class NewGroupRunScreen extends ConsumerStatefulWidget {
-  const NewGroupRunScreen({super.key, required this.club});
+  const NewGroupRunScreen({super.key, required this.club, this.groupRun = true});
 
   final Club club;
+
+  /// A group run has one start time for everyone; a challenge stays open
+  /// for a few days.
+  final bool groupRun;
 
   @override
   ConsumerState<NewGroupRunScreen> createState() => _NewGroupRunScreenState();
@@ -42,10 +52,16 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
   final _place = TextEditingController();
   ActivityKind _kind = ActivityKind.run;
   LatLngPair? _start, _finish, _here;
+  final List<LatLngPair> _checkpoints = [];
+  _Pick _pick = _Pick.start;
   List<LatLngPair> _route = const [];
-  late DateTime _at = nextMorning(clock.now());
+  late DateTime _at = widget.groupRun ? nextMorning(clock.now()) : clock.now();
+  int _days = 3;
   bool _routing = false, _busy = false;
   String? _error;
+  int _routeRun = 0;
+
+  bool get _group => widget.groupRun;
 
   @override
   void initState() {
@@ -68,22 +84,36 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
     if (fix != null && mounted) setState(() => _here = fix.point);
   }
 
-  Future<void> _tap(LatLngPair p) async {
-    if (_start == null || (_start != null && _finish != null)) {
-      setState(() {
-        _start = p;
-        _finish = null;
-        _route = const [];
-        _error = null;
-      });
+  void _tap(LatLngPair p) {
+    setState(() {
+      _error = null;
+      switch (_pick) {
+        case _Pick.start:
+          _start = p;
+          if (_finish == null) _pick = _Pick.finish;
+        case _Pick.finish:
+          _finish = p;
+        case _Pick.checkpoint:
+          if (_checkpoints.length >= ClubChallenge.maxCheckpoints) {
+            _error = 'At most ${ClubChallenge.maxCheckpoints} checkpoints.';
+          } else {
+            _checkpoints.add(p);
+          }
+      }
+    });
+    _reroute();
+  }
+
+  /// Draws the route along roads: start → checkpoints → destination.
+  Future<void> _reroute() async {
+    if (_start == null || _finish == null) {
+      setState(() => _route = const []);
       return;
     }
-    setState(() {
-      _finish = p;
-      _routing = true;
-    });
-    final route = await ref.read(routeFinderProvider)(_start!, p);
-    if (!mounted || _finish != p) return;
+    final run = ++_routeRun;
+    setState(() => _routing = true);
+    final route = await routeThrough(ref.read(routeFinderProvider), [_start!, ..._checkpoints, _finish!]);
+    if (!mounted || run != _routeRun) return;
     setState(() {
       _route = route;
       _routing = false;
@@ -96,10 +126,10 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
     final now = clock.now();
     final date = await showDatePicker(
       context: context,
-      initialDate: _at,
+      initialDate: _at.isBefore(now) ? now : _at,
       firstDate: DateTime(now.year, now.month, now.day),
       lastDate: now.add(const Duration(days: 60)),
-      helpText: 'Group run date',
+      helpText: _group ? 'Group run date' : 'Challenge start date',
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(
@@ -110,7 +140,7 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
     if (time == null || !mounted) return;
     final at = DateTime(date.year, date.month, date.day, time.hour, time.minute);
     setState(() {
-      if (!at.isAfter(now)) {
+      if (_group && !at.isAfter(now)) {
         _error = 'Pick a time that is still to come.';
       } else {
         _at = at;
@@ -121,30 +151,53 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
 
   Future<void> _post() async {
     if (_start == null || _finish == null || _route.length < 2) {
-      return setState(() => _error = 'Tap the start, then the finish, on the map.');
+      return setState(() => _error = 'Tap the source, then the destination, on the map.');
     }
     if (_meters < 500) return setState(() => _error = 'Make the route at least 0.5 km long.');
-    if (!_at.isAfter(clock.now())) return setState(() => _error = 'Pick a start time that is still to come.');
+    final now = clock.now();
+    if (_group && !_at.isAfter(now)) return setState(() => _error = 'Pick a start time that is still to come.');
+    final startsAt = _at.isBefore(now) ? now : _at;
     final me = ref.read(myPublicProfileProvider);
     final b = ref.read(clubsBackendProvider);
     if (me == null || b == null) return;
     setState(() => _busy = true);
     try {
-      await b.createChallenge(
+      final title = _title.text.trim().isEmpty
+          ? '${_group ? 'Group ' : ''}${_kind.label.toLowerCase()} ${formatKm(_meters)}'
+          : _title.text.trim();
+      final name = title[0].toUpperCase() + title.substring(1);
+      final id = await b.createChallenge(
         widget.club.id,
         uid: me.uid,
-        title: _title.text.trim().isEmpty ? 'Group ${_kind.label.toLowerCase()} ${formatKm(_meters)}' : _title.text,
+        title: name,
         kind: _kind,
         // Rounded to 10 m so GPS that cuts a corner still reaches the distance.
         distanceM: ((_meters * 0.97) / 10).round() * 10,
-        startsAt: _at,
-        endsAt: _at.add(ClubChallenge.groupRunWindow),
+        startsAt: startsAt,
+        endsAt: _group ? startsAt.add(ClubChallenge.groupRunWindow) : startsAt.add(Duration(days: _days)),
         start: _start,
         finish: _finish,
         plan: thinRoute(_route),
         startName: _place.text,
-        groupRun: true,
+        groupRun: _group,
+        checkpoints: List.of(_checkpoints),
       );
+      // The card in the club chat, with Accept / Nah buttons.
+      try {
+        await b.postChallengeCard(
+          widget.club.id,
+          uid: me.uid,
+          myName: me.name,
+          id: id,
+          text: challengeCardText(
+            title: name,
+            distanceM: _meters,
+            checkpoints: _checkpoints.length,
+            startsAt: startsAt,
+            groupRun: _group,
+          ),
+        );
+      } catch (_) {}
       if (mounted) Navigator.of(context).pop(true);
     } on FriendsFailure catch (e) {
       setState(() => _error = e.message);
@@ -158,15 +211,19 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final hint = _start == null
-        ? 'Tap the map where the run starts'
-        : _finish == null
-        ? 'Now tap where it finishes'
-        : _routing
-        ? 'Finding a route…'
-        : 'Route: ${formatKm(_meters)}. Tap again to start over.';
+    final hint = switch (_pick) {
+      _Pick.start => 'Tap the map where it starts (source)',
+      _Pick.finish => _finish == null ? 'Now tap the destination' : 'Tap to move the destination',
+      _Pick.checkpoint => 'Tap to add checkpoint ${_checkpoints.length + 1} (in order)',
+    };
+    final status = _routing
+        ? 'Finding a route along roads…'
+        : _route.length > 1
+        ? 'Route ${formatKm(_meters)}'
+              '${_checkpoints.isEmpty ? '' : ' · ${_checkpoints.length} checkpoint${_checkpoints.length == 1 ? '' : 's'}'}'
+        : null;
     return Scaffold(
-      appBar: AppBar(title: Text(tr('New group run'))),
+      appBar: AppBar(title: Text(tr(_group ? 'New group run' : 'New challenge'))),
       body: Column(
         children: [
           Expanded(
@@ -176,6 +233,7 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
                   plan: _route,
                   start: _start,
                   finish: _finish,
+                  checkpoints: _checkpoints,
                   me: _here,
                   center: _here ?? widget.club.location,
                   onTap: _tap,
@@ -185,17 +243,47 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
                   right: 12,
                   top: 12,
                   child: GlassCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    child: Row(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Icon(
-                          _start == null ? Icons.flag_rounded : Icons.sports_score_rounded,
-                          color: AppColors.primary,
+                        SegmentedButton<_Pick>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(value: _Pick.start, icon: Icon(Icons.flag_rounded), label: Text('Source')),
+                            ButtonSegment(
+                              value: _Pick.checkpoint,
+                              icon: Icon(Icons.add_location_alt_rounded),
+                              label: Text('Checkpoint'),
+                            ),
+                            ButtonSegment(
+                              value: _Pick.finish,
+                              icon: Icon(Icons.sports_score_rounded),
+                              label: Text('Destination'),
+                            ),
+                          ],
+                          selected: {_pick},
+                          onSelectionChanged: (v) => setState(() => _pick = v.first),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text(hint, style: text.titleSmall)),
-                        if (_routing)
-                          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(child: Text(hint, style: text.titleSmall)),
+                            if (_routing)
+                              const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                            if (_checkpoints.isNotEmpty)
+                              IconButton(
+                                tooltip: tr('Remove last checkpoint'),
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.undo_rounded),
+                                onPressed: () {
+                                  setState(() => _checkpoints.removeLast());
+                                  _reroute();
+                                },
+                              ),
+                          ],
+                        ),
+                        if (status != null) Text(status, style: text.bodySmall),
                       ],
                     ),
                   ),
@@ -251,8 +339,28 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
                   OutlinedButton.icon(
                     onPressed: _pickTime,
                     icon: const Icon(Icons.event_rounded),
-                    label: Text('Starts ${_when.format(_at)}'),
+                    label: Text(
+                      !_group && !_at.isAfter(clock.now())
+                          ? 'Starts now (tap to change)'
+                          : 'Starts ${_when.format(_at)}',
+                    ),
                   ),
+                  if (!_group) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(tr('Open for'), style: text.bodyMedium),
+                        for (final d in const [1, 3, 7])
+                          ChoiceChip(
+                            label: Text('$d day${d == 1 ? '' : 's'}'),
+                            selected: _days == d,
+                            onSelected: (_) => setState(() => _days = d),
+                          ),
+                      ],
+                    ),
+                  ],
                   if (_error != null) ...[
                     const SizedBox(height: 6),
                     Text(_error!, style: text.bodySmall?.copyWith(color: AppColors.danger)),
@@ -269,6 +377,178 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The chat text of a new challenge's card.
+String challengeCardText({
+  required String title,
+  required int distanceM,
+  required int checkpoints,
+  required DateTime startsAt,
+  required bool groupRun,
+}) {
+  final cps = checkpoints == 0 ? '' : ' · $checkpoints checkpoint${checkpoints == 1 ? '' : 's'}';
+  return '${groupRun ? '🏃 New group run' : '🔥 New challenge'}: $title · ${formatKm(distanceM)}$cps. '
+      'Starts ${_when.format(startsAt)}. Are you in?';
+}
+
+/// The challenge card in the club chat: what it is, "Accept the challenge 💪"
+/// or "Nah, I'll stay lazy 😴", how many accepted and who.
+class ChallengeChatCard extends ConsumerWidget {
+  const ChallengeChatCard({super.key, required this.clubId, required this.challengeId, required this.fallback});
+
+  final String clubId;
+  final String challengeId;
+
+  /// The message text, shown if the challenge was deleted.
+  final String fallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final c = (ref.watch(clubChallengesProvider(clubId)).value ?? const <ClubChallenge>[])
+        .where((c) => c.id == challengeId)
+        .firstOrNull;
+    if (c == null) {
+      return GlassCard(
+        padding: const EdgeInsets.all(14),
+        child: Text('$fallback\n(This challenge was removed.)', style: text.bodyMedium),
+      );
+    }
+    return GlassCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(c.kind.icon, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  c.groupRun ? 'GROUP RUN' : 'CLUB CHALLENGE',
+                  style: text.labelSmall?.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(c.title, style: text.titleMedium),
+          Text(
+            [
+              '${c.kind.label} ${c.distanceLabel}',
+              if (c.checkpoints.isNotEmpty) '${c.checkpoints.length} checkpoint${c.checkpoints.length == 1 ? '' : 's'}',
+              'starts ${_when.format(c.startsAt)}',
+            ].join(' · '),
+            style: text.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          AcceptChallengeButtons(challenge: c),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Accept the challenge 💪" / "Nah, I'll stay lazy 😴", the counts, who
+/// accepted, and the route once you're in.
+class AcceptChallengeButtons extends ConsumerStatefulWidget {
+  const AcceptChallengeButtons({super.key, required this.challenge, this.showRoute = true});
+
+  final ClubChallenge challenge;
+  final bool showRoute;
+
+  @override
+  ConsumerState<AcceptChallengeButtons> createState() => _AcceptChallengeButtonsState();
+}
+
+class _AcceptChallengeButtonsState extends ConsumerState<AcceptChallengeButtons> {
+  bool _busy = false;
+
+  Future<void> _answer(RsvpStatus s) async {
+    final me = ref.read(myPublicProfileProvider);
+    final b = ref.read(clubsBackendProvider);
+    if (me == null || b == null) return;
+    setState(() => _busy = true);
+    try {
+      await b.setRsvp(widget.challenge.clubId, widget.challenge.id, uid: me.uid, myName: me.name, status: s);
+      await ref.read(replanClubRemindersProvider)();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s == RsvpStatus.going
+                  ? "You're in! 💪 Open the challenge to see the route."
+                  : 'No worries. You can still change your mind.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text("Couldn't save. Check your internet.")));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.challenge;
+    final text = Theme.of(context).textTheme;
+    final me = ref.watch(myPublicProfileProvider)?.uid;
+    final all = ref.watch(groupRunRsvpsProvider((c.clubId, c.id))).value ?? const <Rsvp>[];
+    final mine = all.where((r) => r.uid == me).firstOrNull?.status;
+    final accepted = [
+      for (final r in all)
+        if (r.status == RsvpStatus.going) r,
+    ];
+    final lazy = all.where((r) => r.status == RsvpStatus.notGoing).length;
+    final over = !clock.now().isBefore(c.endsAt);
+    final going = mine == RsvpStatus.going;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!over) ...[
+          FilledButton.icon(
+            onPressed: _busy || going ? null : () => _answer(RsvpStatus.going),
+            icon: Icon(going ? Icons.check_circle_rounded : Icons.local_fire_department_rounded),
+            label: Text(going ? "You're in! 💪" : acceptLabel),
+          ),
+          const SizedBox(height: 6),
+          OutlinedButton(
+            onPressed: _busy || mine == RsvpStatus.notGoing ? null : () => _answer(RsvpStatus.notGoing),
+            child: Text(mine == RsvpStatus.notGoing ? 'Staying lazy today 😴' : lazyLabel),
+          ),
+          const SizedBox(height: 8),
+        ],
+        Text(
+          '${accepted.length} accepted 💪 · $lazy staying lazy 😴',
+          style: text.titleSmall?.copyWith(color: AppColors.primary),
+        ),
+        if (accepted.isNotEmpty)
+          Text(
+            accepted.take(8).map((r) => r.uid == me ? 'You' : r.name).join(', ') +
+                (accepted.length > 8 ? ' and ${accepted.length - 8} more' : ''),
+            style: text.bodySmall,
+          ),
+        if (going && widget.showRoute) ...[
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: () => context.push(Routes.clubChallenge, extra: c),
+            icon: const Icon(Icons.map_rounded),
+            label: Text(tr('See the route and start')),
+          ),
+        ],
+      ],
     );
   }
 }

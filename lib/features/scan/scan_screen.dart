@@ -478,7 +478,7 @@ class _Scanning extends StatelessWidget {
               borderRadius: BorderRadius.circular(28),
               child: Stack(
                 children: [
-                  Image.memory(image, width: 240, height: 240, fit: BoxFit.cover),
+                  Image.memory(image, width: 240, height: 240, fit: BoxFit.cover, cacheWidth: 720),
                   // A soft band that sweeps down the photo while it's analysed.
                   Positioned.fill(
                     child:

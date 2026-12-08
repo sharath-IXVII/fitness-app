@@ -21,7 +21,7 @@ final myTeamsProvider = StreamProvider<List<Team>>((ref) {
   return b.myTeams(uid);
 });
 
-final teamDaysProvider = StreamProvider.family<Map<String, Set<String>>, String>((ref, id) {
+final teamDaysProvider = StreamProvider.autoDispose.family<Map<String, Set<String>>, String>((ref, id) {
   final b = ref.watch(teamsBackendProvider);
   if (b == null) return Stream.value(const {});
   return b.days(id);

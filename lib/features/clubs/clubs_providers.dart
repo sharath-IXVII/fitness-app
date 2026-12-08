@@ -37,7 +37,7 @@ Stream<T> firstWithin<T>(Stream<T> s, {Duration limit = const Duration(seconds: 
       );
 }
 
-final discoverClubsProvider = StreamProvider<List<Club>>((ref) {
+final discoverClubsProvider = StreamProvider.autoDispose<List<Club>>((ref) {
   final b = ref.watch(clubsBackendProvider);
   if (b == null) return Stream.value(const []);
   return firstWithin(b.discover());
@@ -54,7 +54,7 @@ class MyAreaNotifier extends Notifier<(double, double)?> {
 
 final myAreaProvider = NotifierProvider<MyAreaNotifier, (double, double)?>(MyAreaNotifier.new);
 
-final nearbyClubsProvider = StreamProvider<List<Club>>((ref) {
+final nearbyClubsProvider = StreamProvider.autoDispose<List<Club>>((ref) {
   final b = ref.watch(clubsBackendProvider), at = ref.watch(myAreaProvider);
   if (b == null || at == null) return Stream.value(const []);
   return firstWithin(b.nearby(at.$1, at.$2));

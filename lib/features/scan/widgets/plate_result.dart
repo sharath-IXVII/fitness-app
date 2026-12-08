@@ -34,7 +34,7 @@ class PlatePhoto extends StatelessWidget {
             return Stack(
               fit: StackFit.expand,
               children: [
-                Image.memory(image, fit: BoxFit.cover, gaplessPlayback: true),
+                Image.memory(image, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: 1080),
                 for (final (i, item) in items.indexed)
                   ...() {
                     final tag = GestureDetector(

@@ -127,10 +127,9 @@ class _ClubMapState extends State<ClubMap> {
           TileLayer(
             // FittArc's own map look: muted greyscale streets washed in the
             // app's colours, so the route and pins stand out.
-            tileBuilder: (context, tile, _) => ColorFiltered(
-              colorFilter: ColorFilter.mode(AppColors.primary.withValues(alpha: 0.10), BlendMode.srcATop),
-              child: ColorFiltered(colorFilter: _brandMatrix, child: tile),
-            ),
+            // One colour filter per tile (the brand look and the tint in a
+            // single matrix): two nested filters cost a layer each.
+            tileBuilder: (context, tile, _) => ColorFiltered(colorFilter: _tileFilter, child: tile),
             urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'com.GetYr_io.FittArc',
             maxZoom: 19,
@@ -194,13 +193,31 @@ class _ClubMapState extends State<ClubMap> {
   }
 }
 
-/// Desaturates and lightens map tiles (keeps a hint of colour for parks/water).
-const _brandMatrix = ColorFilter.matrix([
-  0.45, 0.35, 0.08, 0, 30, //
-  0.30, 0.50, 0.08, 0, 30, //
-  0.30, 0.35, 0.25, 0, 34, //
-  0, 0, 0, 1, 0,
-]);
+/// Desaturates and lightens map tiles (keeps a hint of colour for parks and
+/// water), then mixes in 10% of the app's colour.
+ColorFilter get _tileFilter {
+  final c = AppColors.primary;
+  if (_cached?.$1 == c) return _cached!.$2;
+  const m = [
+    [0.45, 0.35, 0.08, 30.0],
+    [0.30, 0.50, 0.08, 30.0],
+    [0.30, 0.35, 0.25, 34.0],
+  ];
+  const keep = 0.9;
+  final tint = [c.r * 255 * 0.1, c.g * 255 * 0.1, c.b * 255 * 0.1];
+  final f = ColorFilter.matrix([
+    for (var i = 0; i < 3; i++) ...[m[i][0] * keep, m[i][1] * keep, m[i][2] * keep, 0, m[i][3] * keep + tint[i]],
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
+  _cached = (c, f);
+  return f;
+}
+
+(Color, ColorFilter)? _cached;
 
 /// "FITTARC" in a corner of every FittArc map: the name in text only.
 class FittArcMapLabel extends StatelessWidget {

@@ -23,12 +23,12 @@ class PageBackground extends ConsumerWidget {
       child: Stack(
         fit: StackFit.passthrough,
         children: [
-          Positioned.fill(child: ArcWeather(effect: effect)),
+          Positioned.fill(child: ArcWeather(effect: effect, count: 16)),
           // A see-through Material so list rows show their tap ripples here.
           Material(type: MaterialType.transparency, child: child),
           // A few particles drift in front of the content too, so the
           // weather feels like it is falling over the whole screen.
-          Positioned.fill(child: ArcWeather(effect: effect, foreground: true, count: 9)),
+          Positioned.fill(child: ArcWeather(effect: effect, foreground: true, count: 6)),
           // On festival days, a light sparkle in the festival's colours.
           const Positioned.fill(child: FestivalLayer()),
         ],
@@ -58,6 +58,10 @@ class ArcWeather extends StatefulWidget {
 class _ArcWeatherState extends State<ArcWeather> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 24));
 
+  /// The drift is slow, so painting every other frame (about 30 a second)
+  /// looks the same and halves the cost.
+  late final _EveryOther _frames = _EveryOther(_c);
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -70,6 +74,7 @@ class _ArcWeatherState extends State<ArcWeather> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    _frames.dispose();
     _c.dispose();
     super.dispose();
   }
@@ -81,6 +86,7 @@ class _ArcWeatherState extends State<ArcWeather> with SingleTickerProviderStateM
         painter: _WeatherPainter(
           widget.effect,
           _c,
+          repaint: _frames,
           dark: widget.dark,
           foreground: widget.foreground,
           count: widget.count,
@@ -91,9 +97,36 @@ class _ArcWeatherState extends State<ArcWeather> with SingleTickerProviderStateM
   );
 }
 
+/// Notifies on every second tick of [source].
+class _EveryOther extends ChangeNotifier {
+  _EveryOther(this.source) {
+    source.addListener(_tick);
+  }
+
+  final Listenable source;
+  var _odd = false;
+
+  void _tick() {
+    _odd = !_odd;
+    if (_odd) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    source.removeListener(_tick);
+    super.dispose();
+  }
+}
+
 class _WeatherPainter extends CustomPainter {
-  _WeatherPainter(this.effect, this.anim, {required this.dark, required this.foreground, required this.count})
-    : super(repaint: anim);
+  _WeatherPainter(
+    this.effect,
+    this.anim, {
+    required Listenable repaint,
+    required this.dark,
+    required this.foreground,
+    required this.count,
+  }) : super(repaint: repaint);
 
   final ArcEffect effect;
   final Animation<double> anim;

@@ -615,6 +615,10 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
   _RunPhase _phase = _RunPhase.checking;
   String? _problem;
   late RouteTracker _tracker = RouteTracker(widget.challenge.kind);
+
+  /// The track drawn on the map, kept as it grows instead of being rebuilt
+  /// from the tracker on every frame.
+  final List<(double, double)> _trail = [];
   StreamSubscription<GpsFix>? _sub;
   Timer? _tick;
   DateTime? _startedAt;
@@ -758,6 +762,9 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
     _firstFixOffset ??= clock.now().difference(_startedAt!).inMilliseconds;
     _accuracy = f.accuracy;
     _tracker.add(f, target: c.distanceM);
+    for (var i = _trail.length; i < _tracker.route.length; i++) {
+      _trail.add(_tracker.route[i].point);
+    }
     if (_cps.add(f.point, f.at.difference(_startedAt!).inMilliseconds, accuracy: f.accuracy) case final i?) {
       HapticFeedback.mediumImpact();
       final left = _cps.points.length - _cps.passed;
@@ -787,6 +794,7 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
   void _go() {
     HapticFeedback.heavyImpact();
     _tracker = RouteTracker(c.kind);
+    _trail.clear();
     _cps = CheckpointTracker(c.checkpoints);
     _startedAt = clock.now();
     _firstFixOffset = null;
@@ -902,7 +910,7 @@ class _ClubRunScreenState extends ConsumerState<ClubRunScreen> {
                     plan: c.plan,
                     start: c.start,
                     finish: c.finish,
-                    route: [for (final p in _tracker.route) p.point],
+                    route: _trail,
                     checkpoints: c.checkpoints,
                     passed: {
                       for (final (i, v) in _cps.passedMs.indexed)

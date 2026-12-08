@@ -96,17 +96,19 @@ Future<AuthService> _authService(SharedPreferences prefs) async {
       // FittArc app installed from Google Play, not from a script using the
       // app's public key. It only takes effect once it is enforced in the
       // Firebase console; until then nothing changes. Never blocks start-up.
+      // Not awaited: getting the first Play Integrity token can take a few
+      // seconds, and the app shouldn't wait on it to show its first screen.
       if (kReleaseMode) {
-        try {
-          await FirebaseAppCheck.instance.activate().timeout(const Duration(seconds: 5));
-        } catch (e) {
-          debugPrint('App Check not active: $e');
-        }
+        unawaited(
+          FirebaseAppCheck.instance.activate().timeout(const Duration(seconds: 10)).catchError((Object e) {
+            debugPrint('App Check not active: $e');
+          }),
+        );
       }
       // Crash reports for release builds, so problems on testers' phones
       // can be seen and fixed. No personal data is attached.
       if (kReleaseMode) {
-        await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(true);
+        unawaited(FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(true));
         FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
         PlatformDispatcher.instance.onError = (error, stack) {
           FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);

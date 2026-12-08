@@ -190,7 +190,7 @@ const _brandMatrix = ColorFilter.matrix([
 
 /// "FITTARC" in a corner of every FittArc map: the name in text only.
 class FittArcMapLabel extends StatelessWidget {
-  const FittArcMapLabel({super.key, this.alignment = Alignment.topLeft});
+  const FittArcMapLabel({super.key, this.alignment = Alignment.bottomLeft});
 
   final Alignment alignment;
 

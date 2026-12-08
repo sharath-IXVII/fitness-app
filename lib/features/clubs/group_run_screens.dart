@@ -1,6 +1,7 @@
 import '../../core/i18n/i18n.dart';
 
 import 'package:clock/clock.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -201,6 +202,8 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
       if (mounted) Navigator.of(context).pop(true);
     } on FriendsFailure catch (e) {
       setState(() => _error = e.message);
+    } on FirebaseException catch (e) {
+      setState(() => _error = postErrorMessage(e.code));
     } catch (_) {
       setState(() => _error = "Couldn't post it. Check your internet.");
     } finally {
@@ -249,17 +252,20 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
                       children: [
                         SegmentedButton<_Pick>(
                           showSelectedIcon: false,
+                          style: const ButtonStyle(
+                            visualDensity: VisualDensity.compact,
+                            padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4)),
+                            textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                          ),
                           segments: const [
-                            ButtonSegment(value: _Pick.start, icon: Icon(Icons.flag_rounded), label: Text('Source')),
+                            ButtonSegment(value: _Pick.start, label: Text('Source', maxLines: 1, softWrap: false)),
                             ButtonSegment(
                               value: _Pick.checkpoint,
-                              icon: Icon(Icons.add_location_alt_rounded),
-                              label: Text('Checkpoint'),
+                              label: Text('Checkpoint', maxLines: 1, softWrap: false),
                             ),
                             ButtonSegment(
                               value: _Pick.finish,
-                              icon: Icon(Icons.sports_score_rounded),
-                              label: Text('Destination'),
+                              label: Text('Destination', maxLines: 1, softWrap: false),
                             ),
                           ],
                           selected: {_pick},
@@ -318,7 +324,7 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
                         child: TextField(
                           controller: _title,
                           maxLength: 60,
-                          decoration: InputDecoration(labelText: tr('Name (optional)'), counterText: ''),
+                          decoration: InputDecoration(labelText: tr('Name'), hintText: tr('Optional'), counterText: ''),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -380,6 +386,16 @@ class _NewGroupRunScreenState extends ConsumerState<NewGroupRunScreen> {
     );
   }
 }
+
+/// What to tell the user when the server refuses a write, by error code.
+String postErrorMessage(String code) => switch (code) {
+  'permission-denied' =>
+    "The club server didn't allow this. Only club admins can post challenges; "
+        'if you are one, the app may need an update on the server side. Try again later.',
+  'unavailable' || 'deadline-exceeded' => "Couldn't reach the server. Check your internet.",
+  'unauthenticated' => 'Please sign in again, then try.',
+  _ => "Couldn't post it ($code). Try again.",
+};
 
 /// The chat text of a new challenge's card.
 String challengeCardText({
@@ -490,10 +506,13 @@ class _AcceptChallengeButtonsState extends ConsumerState<AcceptChallengeButtons>
           ),
         );
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text("Couldn't save. Check your internet.")));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e is FirebaseException ? postErrorMessage(e.code) : "Couldn't save. Check your internet."),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -583,10 +602,13 @@ class _GroupRunRsvpCardState extends ConsumerState<GroupRunRsvpCard> {
           ),
         );
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text("Couldn't save. Check your internet.")));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e is FirebaseException ? postErrorMessage(e.code) : "Couldn't save. Check your internet."),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);

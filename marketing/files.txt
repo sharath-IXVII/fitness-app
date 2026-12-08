@@ -1,0 +1,13 @@
+# name|url : files the "Marketing files" workflow downloads into the "marketing" release.
+ad_vertical_15s.mp4|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_152356_be592f6d-cd34-49ea-9419-ff323e06ea90.mp4
+ad_widescreen_seasons_20s.mp4|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_153316_af018068-9814-42e7-8f3a-724666add5a2.mp4
+ad_60s_part1_alarm.mp4|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_205101_e70f186a-06a8-49e9-b37d-a0d20e019059.mp4
+poster_winter_arc.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_150434_be35cde5-b897-4e84-9f23-db858c5e7ae9.png
+poster_rise_of_revolution.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_150632_f72874d5-d1dc-4444-be85-d56fee13653c.png
+poster_summer_arc.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_150429_3312dce7-ca86-4bbb-a860-185f91c8f890.png
+poster_thunder_arc.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_150630_b8d4e3d1-5542-4a55-92df-63d8577a6aa1.png
+poster_launch.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_203405_b91d330f-838a-4173-87e9-2786c6ff07ac.png
+poster_alarm_challenges.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_205105_98fd9ae7-c5c6-4781-bae1-83ef39f78962.png
+poster_camera_reps.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261207_205108_e8149eed-9500-47c4-a18c-a2210183e172.png
+poster_snap_your_plate.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261208_033935_6782c8a6-6248-4d5d-afad-0e6d76214486.png
+poster_train_together.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261208_033936_746d58ea-b26a-493e-b1b9-4567e337665b.png

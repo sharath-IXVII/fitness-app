@@ -1,0 +1,36 @@
+# Downloads the ads and posters listed in marketing/files.txt (made with
+# Higgsfield) into the "marketing" release, so they can be downloaded from one page.
+name: Marketing files
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["marketing/files.txt"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          mkdir -p out
+          grep -v '^#' marketing/files.txt | while IFS='|' read -r name url; do
+            [ -z "$name" ] && continue
+            curl -fsSL --retry 3 -o "out/$name" "$url" && echo "ok $name" || echo "::warning::could not download $name"
+          done
+          ls -la out
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: marketing
+          name: FittArc marketing files
+          prerelease: true
+          make_latest: false
+          body: Ads and posters for FittArc, made with Higgsfield. Check each one before posting.
+          files: out/*
+          fail_on_unmatched_files: false

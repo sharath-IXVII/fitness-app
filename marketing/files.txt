@@ -14,3 +14,4 @@ poster_train_together.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu5
 ad_60s_part2_day.mp4|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261208_033933_5b001993-3dec-4818-a7d1-5f898657251e.mp4
 poster_every_step_counts.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261208_035004_bf992008-64f7-49b0-960b-432a040fce87.png
 poster_stay_hydrated.png|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261208_035004_520e7b06-5d41-44f0-800a-9a9eddea2b18.png
+logo_animation_5s.mp4|https://d8j0ntlcm91z4.cloudfront.net/user_3BoDipABtMu50eZolMyqeOb2CTC/hf_20261208_041352_0b265cb5-3f0e-4b62-9d19-90e38dd68c77.mp4
